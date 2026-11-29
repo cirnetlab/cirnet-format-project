@@ -518,6 +518,97 @@ fn engineering() {
     }
 }
 
+fn incremental() {
+    use cirnet_format_project::engineering::SCHEMATIC_V1;
+    use serde_json::json;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let limits = Limits::default();
+    let mut manifest = Manifest::new(
+        "cache-bench",
+        "Typed engineering cache",
+        vec!["electronics".into()],
+    );
+    let mut editable = None;
+    for n in 0..96 {
+        let entry = DocumentEntry {
+            id: format!("drawing-{n}"),
+            kind: "schematic".into(),
+            schema_version: SCHEMATIC_V1.into(),
+            path: p(format!("drawing-{n}.cirsch")),
+            title: None,
+            links: vec![],
+            extensions: Default::default(),
+        };
+        let points: Vec<_> = (0..384).map(|i| {
+            json!({"id":format!("point-{i}"), "sheet":"detail","kind":"junction","position_nm":[i*1000,n*1000]})
+        }).collect();
+        let nets: Vec<_> = (0..192).map(|i| {
+            json!({"id":format!("net-{i}"),"points":[format!("point-{}",i*2),format!("point-{}",i*2+1)]})
+        }).collect();
+        let payload = json!({
+            "sheets":[{"id":"root","name":"Root"},{"id":"detail","parent":"root","name":"Details"}],
+            "instances":[], "points":points, "nets":nets, "wires":[]
+        });
+        let bytes = Document::new(&entry, payload.clone())
+            .to_bytes(&limits)
+            .unwrap();
+        fs::write(scratch.path().join(entry.path.as_path()), bytes).unwrap();
+        if n == 0 {
+            editable = Some((entry.clone(), payload));
+        }
+        manifest.documents.push(entry);
+    }
+    let mut project =
+        Project::create(scratch.path().join("typed.cirproj"), manifest, limits).unwrap();
+    let (entry, mut payload) = editable.unwrap();
+    let mut full = Vec::new();
+    let mut reuse = Vec::new();
+    let mut edit = Vec::new();
+    let registry = CodecRegistry::new();
+    for run in 0..=TRIALS {
+        measure(&mut full, || project.validate_engineering_full().unwrap());
+        measure(&mut reuse, || project.validate_engineering().unwrap());
+        payload["description"] = json!(format!("Revision {run}"));
+        let read = project.read_revisions(&[&entry.id]).unwrap();
+        let bytes = Document::new(&entry, payload.clone())
+            .to_bytes(&limits)
+            .unwrap();
+        let mut change = ChangeSet::new(project.revision().clone());
+        change.include_read_set(&read).unwrap();
+        change.write(ResourceWrite::new(
+            &entry.id,
+            entry.path.clone(),
+            WriteMode::Replace,
+            Cursor::new(bytes),
+        ));
+        measure(&mut edit, || project.apply(change, &registry).unwrap());
+        if run == 0 {
+            full.clear();
+            reuse.clear();
+            edit.clear();
+        }
+    }
+    let bytes: u64 = project
+        .manifest()
+        .documents
+        .iter()
+        .map(|entry| {
+            fs::metadata(scratch.path().join(entry.path.as_path()))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    println!("Incremental workload: 96 typed schematics at 192 nets each, {bytes} bytes");
+    println!(
+        "{:<21} {:>10} {:>10} {:>10}",
+        "milliseconds", "min", "median", "p95"
+    );
+    summary("Full validation", full);
+    summary("Validation with reuse", reuse);
+    summary("One-document edit", edit);
+}
+
 fn main() {
     println!(
         "CIRNET release benchmark: {TRIALS} samples after one warm-up, {}, {} threads available",
@@ -525,7 +616,9 @@ fn main() {
         std::thread::available_parallelism().map_or(1, usize::from)
     );
     let area = tempfile::tempdir().unwrap();
-    if std::env::args().any(|arg| arg == "--engineering") {
+    if std::env::args().any(|arg| arg == "--incremental") {
+        incremental();
+    } else if std::env::args().any(|arg| arg == "--engineering") {
         engineering();
     } else if std::env::args().any(|arg| arg == "--advanced") {
         advanced(area.path());

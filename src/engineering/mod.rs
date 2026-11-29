@@ -1,6 +1,7 @@
 //! Typed versioned CIRNET library, schematic and assembly documents.
 
 mod assembly;
+mod authored;
 mod library;
 #[cfg(feature = "native")]
 mod native;
@@ -10,9 +11,10 @@ mod shared;
 mod wire;
 
 pub use assembly::*;
+pub use authored::*;
 pub use library::*;
 #[cfg(feature = "native")]
-pub(crate) use native::validate_candidate;
+pub(crate) use native::{ProposedBytes, validate_candidate};
 pub use project::EngineeringIndex;
 pub use schematic::*;
 pub use shared::{Id, Properties};
@@ -20,12 +22,16 @@ pub use shared::{Id, Properties};
 use crate::{
     Digest, Document, DocumentEntry, DocumentRead, Error, Limits, Result, decode_document,
 };
+use serde::Deserialize;
 use serde_json::{Number, Value};
 use wire::{Wire, choices, record};
 
 pub const LIBRARY_V1: &str = "cirnet-library-1.0";
 pub const SCHEMATIC_V1: &str = "cirnet-schematic-1.0";
 pub const ASSEMBLY_V1: &str = "cirnet-assembly-1.0";
+pub const LIBRARY_V1_1: &str = "cirnet-library-1.1";
+pub const SCHEMATIC_V1_1: &str = "cirnet-schematic-1.1";
+pub const ASSEMBLY_V1_1: &str = "cirnet-assembly-1.1";
 
 record! {
     /// A manifest resource locked to the SHA-256 of its exact authored bytes.
@@ -60,16 +66,26 @@ pub enum EngineeringSchema {
     LibraryV1,
     SchematicV1,
     AssemblyV1,
+    LibraryV1_1,
+    SchematicV1_1,
+    AssemblyV1_1,
 }
 
 impl EngineeringSchema {
-    pub const ALL: [Self; 3] = [Self::LibraryV1, Self::SchematicV1, Self::AssemblyV1];
+    pub const ALL: [Self; 6] = [
+        Self::LibraryV1,
+        Self::SchematicV1,
+        Self::AssemblyV1,
+        Self::LibraryV1_1,
+        Self::SchematicV1_1,
+        Self::AssemblyV1_1,
+    ];
 
     pub fn kind(self) -> &'static str {
         match self {
-            Self::LibraryV1 => "library",
-            Self::SchematicV1 => "schematic",
-            Self::AssemblyV1 => "assembly",
+            Self::LibraryV1 | Self::LibraryV1_1 => "library",
+            Self::SchematicV1 | Self::SchematicV1_1 => "schematic",
+            Self::AssemblyV1 | Self::AssemblyV1_1 => "assembly",
         }
     }
 
@@ -78,6 +94,9 @@ impl EngineeringSchema {
             Self::LibraryV1 => LIBRARY_V1,
             Self::SchematicV1 => SCHEMATIC_V1,
             Self::AssemblyV1 => ASSEMBLY_V1,
+            Self::LibraryV1_1 => LIBRARY_V1_1,
+            Self::SchematicV1_1 => SCHEMATIC_V1_1,
+            Self::AssemblyV1_1 => ASSEMBLY_V1_1,
         }
     }
 
@@ -86,6 +105,9 @@ impl EngineeringSchema {
             ("library", LIBRARY_V1) => Self::LibraryV1,
             ("schematic", SCHEMATIC_V1) => Self::SchematicV1,
             ("assembly", ASSEMBLY_V1) => Self::AssemblyV1,
+            ("library", LIBRARY_V1_1) => Self::LibraryV1_1,
+            ("schematic", SCHEMATIC_V1_1) => Self::SchematicV1_1,
+            ("assembly", ASSEMBLY_V1_1) => Self::AssemblyV1_1,
             _ => return None,
         })
     }
@@ -96,6 +118,9 @@ impl EngineeringSchema {
             Self::LibraryV1 => Library::schema(),
             Self::SchematicV1 => Schematic::schema(),
             Self::AssemblyV1 => Assembly::schema(),
+            Self::LibraryV1_1 => AuthoredLibrary::schema(),
+            Self::SchematicV1_1 => AuthoredSchematic::schema(),
+            Self::AssemblyV1_1 => AuthoredAssembly::schema(),
         };
         value["$schema"] = "https://json-schema.org/draft/2020-12/schema".into();
         value["title"] = self.version().into();
@@ -103,10 +128,26 @@ impl EngineeringSchema {
     }
 
     pub(super) fn parse(self, payload: Value) -> Result<EngineeringDocument> {
+        self.deserialize(payload)
+    }
+
+    fn deserialize<'de>(
+        self,
+        payload: impl serde::Deserializer<'de, Error = serde_json::Error>,
+    ) -> Result<EngineeringDocument> {
         let document = match self {
-            Self::LibraryV1 => EngineeringDocument::Library(serde_json::from_value(payload)?),
-            Self::SchematicV1 => EngineeringDocument::Schematic(serde_json::from_value(payload)?),
-            Self::AssemblyV1 => EngineeringDocument::Assembly(serde_json::from_value(payload)?),
+            Self::LibraryV1 => EngineeringDocument::Library(Deserialize::deserialize(payload)?),
+            Self::SchematicV1 => EngineeringDocument::Schematic(Deserialize::deserialize(payload)?),
+            Self::AssemblyV1 => EngineeringDocument::Assembly(Deserialize::deserialize(payload)?),
+            Self::LibraryV1_1 => {
+                EngineeringDocument::AuthoredLibrary(Deserialize::deserialize(payload)?)
+            }
+            Self::SchematicV1_1 => {
+                EngineeringDocument::AuthoredSchematic(Deserialize::deserialize(payload)?)
+            }
+            Self::AssemblyV1_1 => {
+                EngineeringDocument::AuthoredAssembly(Deserialize::deserialize(payload)?)
+            }
         };
         document.validate()?;
         Ok(document)
@@ -118,6 +159,9 @@ pub enum EngineeringDocument {
     Library(Library),
     Schematic(Schematic),
     Assembly(Assembly),
+    AuthoredLibrary(AuthoredLibrary),
+    AuthoredSchematic(AuthoredSchematic),
+    AuthoredAssembly(AuthoredAssembly),
 }
 
 impl EngineeringDocument {
@@ -126,6 +170,9 @@ impl EngineeringDocument {
             Self::Library(_) => EngineeringSchema::LibraryV1,
             Self::Schematic(_) => EngineeringSchema::SchematicV1,
             Self::Assembly(_) => EngineeringSchema::AssemblyV1,
+            Self::AuthoredLibrary(_) => EngineeringSchema::LibraryV1_1,
+            Self::AuthoredSchematic(_) => EngineeringSchema::SchematicV1_1,
+            Self::AuthoredAssembly(_) => EngineeringSchema::AssemblyV1_1,
         }
     }
 
@@ -135,6 +182,9 @@ impl EngineeringDocument {
             Self::Library(value) => value.validate(),
             Self::Schematic(value) => value.validate(),
             Self::Assembly(value) => value.validate(),
+            Self::AuthoredLibrary(value) => value.validate(),
+            Self::AuthoredSchematic(value) => value.validate(),
+            Self::AuthoredAssembly(value) => value.validate(),
         }
     }
 
@@ -166,6 +216,9 @@ impl EngineeringDocument {
             Self::Library(value) => serde_json::to_value(value)?,
             Self::Schematic(value) => serde_json::to_value(value)?,
             Self::Assembly(value) => serde_json::to_value(value)?,
+            Self::AuthoredLibrary(value) => serde_json::to_value(value)?,
+            Self::AuthoredSchematic(value) => serde_json::to_value(value)?,
+            Self::AuthoredAssembly(value) => serde_json::to_value(value)?,
         };
         let mut document = Document::new(entry, payload);
         document.extensions = extensions;
@@ -185,7 +238,7 @@ pub(crate) fn validate_decoded(entry: &DocumentEntry, read: &DocumentRead<'_>) -
     if let (Some(schema), DocumentRead::Envelope(document)) =
         (EngineeringSchema::for_entry(entry), read)
     {
-        schema.parse(document.payload.clone())?;
+        schema.deserialize(&document.payload)?;
     }
     Ok(())
 }

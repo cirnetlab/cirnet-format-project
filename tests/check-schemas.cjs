@@ -100,5 +100,9 @@ for (const [kind, payload] of Object.entries(drafts)) {
   assert.equal(validate({ ...payload, extensions: { 'demo.extra': [3, false] } }), true);
   assert.equal(validate({ ...payload, extensions: { unqualified: true } }), false);
   assert.equal(validate({ ...payload, unknown: true }), false);
+  const authored = ajv.compile(readJson(join(engineering, `cirnet-${kind}-1.1.schema.json`)));
+  assert.equal(authored({ [kind]: payload }), true, ajv.errorsText(authored.errors));
+  assert.equal(authored(payload), false);
+  assert.equal(validate({ [kind]: payload }), false);
 }
-console.log('Draft 2020-12 conformance passed for 12 engineering payload assertions');
+console.log('Draft 2020-12 conformance passed for 21 engineering payload assertions');

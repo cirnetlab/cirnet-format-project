@@ -24,16 +24,22 @@ macro_rules! record {
 
         impl $crate::engineering::wire::Wire for $name {
             fn schema() -> serde_json::Value {
+                let mut properties = serde_json::Map::new();
+                $(properties.insert(
+                    stringify!($required).into(),
+                    <$ty as $crate::engineering::wire::Wire>::schema(),
+                );)*
+                $(properties.insert(
+                    stringify!($optional).into(),
+                    serde_json::json!({
+                        "anyOf": [<$option as $crate::engineering::wire::Wire>::schema(), {"type":"null"}]
+                    }),
+                );)*
                 serde_json::json!({
                     "type": "object",
                     "additionalProperties": false,
                     "required": [$(stringify!($required)),*],
-                    "properties": {
-                        $(stringify!($required): <$ty as $crate::engineering::wire::Wire>::schema(),)*
-                        $(stringify!($optional): {
-                            "anyOf": [<$option as $crate::engineering::wire::Wire>::schema(), {"type":"null"}]
-                        },)*
-                    }
+                    "properties": properties
                 })
             }
         }

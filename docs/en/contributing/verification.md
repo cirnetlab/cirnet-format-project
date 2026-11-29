@@ -88,6 +88,10 @@ distributions, throughput for byte workloads and peak memory measurement
 method. Inspect, verify-only, verify-and-stage and full publication measure
 different work. Record any sync or copy costs independently where measured.
 
+Run `cargo bench --locked --bench workloads -- --incremental` for cold
+validation, warm digest-checked reuse and single-document transaction latency.
+Run `--engineering` for the typed document parse and projection workloads.
+
 ## Historical evidence
 
 The original [0.1.0 verification and benchmark report](../../history/v0.1.0-verification.md)
@@ -98,3 +102,7 @@ applies to [commit `cc3a257`](https://github.com/cirnetlab/cirnet-format-project
 The [0.2.0 hardening qualification report](../../history/v0.2.0-hardening-qualification.md)
 records the exercised Windows candidate, scope gaps, benchmark comparison and
 artifact digests.
+
+The [canonical engineering qualification](../../history/v0.2.0-canonical-format-qualification.md)
+records the authored 1.1 domain checks, compatibility inputs and incremental
+validation measurements for the current candidate.

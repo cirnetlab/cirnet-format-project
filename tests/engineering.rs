@@ -2,6 +2,90 @@ use cirnet_format_project::{CodecRegistry, Document, DocumentEntry, Limits, Proj
 use serde_json::{Value, json};
 
 #[test]
+fn legacy_library_terminals_do_not_increase_project_reference_budget() {
+    use cirnet_format_project::{Digest, Manifest, engineering::EngineeringIndex};
+
+    let limits = Limits {
+        max_json_nodes: 750,
+        ..Limits::default()
+    };
+    let terminals: Vec<_> = (0..40).map(|n| json!({"id":format!("t{n}")})).collect();
+    let pads: Vec<_> = (0..40)
+        .map(|n| json!({"id":format!("p{n}"),"at_nm":[n,0]}))
+        .collect();
+    let mappings: Vec<_> = (0..40)
+        .map(|n| json!({"pad":format!("p{n}"),"terminal":format!("t{n}")}))
+        .collect();
+    let data = json!({
+        "namespace":"sample.library","version":"1","name":"Legacy",
+        "symbols":[], "footprints":[{"id":"fp","pads":pads}],
+        "components":[{"id":"part","revision":"r1","name":"Part","pins":[],
+            "variants":[{"id":"default","units":[],"package":{
+                "footprint":"fp","terminals":terminals,"pads":mappings
+            }}]}]
+    });
+    let mut index = EngineeringIndex::new();
+    let mut manifest = Manifest::new("legacy", "Legacy", vec!["electronics".into()]);
+    let mut digests = std::collections::HashMap::new();
+    for n in 0..30 {
+        let mut entry = entry("library", "cirnet-library-1.0", "cirlib");
+        entry.id = format!("library-{n}");
+        entry.path = ProjectPath::new(format!("library-{n}.cirlib")).unwrap();
+        let bytes = Document::new(&entry, data.clone())
+            .to_bytes(&limits)
+            .unwrap();
+        index.observe(&entry, &bytes, &limits).unwrap();
+        digests.insert(entry.id.clone(), Digest::of(&bytes));
+        manifest.documents.push(entry);
+    }
+    index
+        .validate(&manifest, &limits, |resource| {
+            Ok(digests[resource.id()].clone())
+        })
+        .unwrap();
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn reused_engineering_validation_agrees_with_a_cold_read_after_external_edits() {
+    use cirnet_format_project::{Manifest, storage::Project};
+    use std::fs;
+
+    let area = tempfile::tempdir().unwrap();
+    let limits = Limits::default();
+    let drawing = entry("schematic", "cirnet-schematic-1.0", "cirsch");
+    let drawing_path = area.path().join(drawing.path.as_path());
+    let valid = Document::new(&drawing, schematic())
+        .to_bytes(&limits)
+        .unwrap();
+    fs::write(&drawing_path, &valid).unwrap();
+    let mut manifest = Manifest::new("demo", "Demo", vec!["electronics".into()]);
+    manifest.documents.push(drawing.clone());
+    let project = Project::create(area.path().join("demo.cirproj"), manifest, limits).unwrap();
+    project.validate_engineering().unwrap();
+    project.validate_engineering_full().unwrap();
+    let mut payload = schematic();
+    payload["wires"][1]["net"] = json!("power");
+    fs::write(
+        &drawing_path,
+        Document::new(&drawing, payload).to_bytes(&limits).unwrap(),
+    )
+    .unwrap();
+    for result in [
+        project.validate_engineering(),
+        project.validate_engineering_full(),
+    ] {
+        assert!(matches!(
+            result,
+            Err(cirnet_format_project::Error::Validation(_))
+        ));
+    }
+    fs::write(&drawing_path, valid).unwrap();
+    project.validate_engineering().unwrap();
+    project.validate_engineering_full().unwrap();
+}
+
+#[test]
 fn shipped_schemas_match_the_typed_wire_contracts() {
     use cirnet_format_project::engineering::EngineeringSchema;
 
@@ -146,6 +230,41 @@ fn engineering_schema_can_be_an_explicit_migration_target() {
     registry
         .validate_transition(&previous, &from, &target, &to, &limits)
         .unwrap();
+
+    let authored = entry("schematic", "cirnet-schematic-1.1", "cirsch");
+    let upgraded = Document::new(&authored, json!({"schematic":schematic()}))
+        .to_bytes(&limits)
+        .unwrap();
+    let validate = |registry: &CodecRegistry, bytes: &[u8]| {
+        registry.validate_transition(&target, &to, &authored, bytes, &limits)
+    };
+    assert!(validate(&registry, &upgraded).is_err());
+    registry
+        .register_migration(DocumentMigration {
+            source: key(&target.schema_version),
+            target: key(&authored.schema_version),
+            validate_transition: |_, previous, _, proposed| {
+                let previous: Document = serde_json::from_slice(previous)?;
+                let proposed: Document = serde_json::from_slice(proposed)?;
+                if previous.payload != proposed.payload["schematic"] {
+                    return Err(cirnet_format_project::Error::Validation(
+                        "migration changed authored schematic".into(),
+                    ));
+                }
+                Ok(())
+            },
+        })
+        .unwrap();
+    validate(&registry, &upgraded).unwrap();
+    let mut changed = schematic();
+    changed["description"] = json!("different authored data");
+    let changed = Document::new(&authored, json!({"schematic":changed}))
+        .to_bytes(&limits)
+        .unwrap();
+    assert!(matches!(
+        validate(&registry, &changed),
+        Err(cirnet_format_project::Error::Validation(_))
+    ));
 }
 
 #[cfg(feature = "native")]

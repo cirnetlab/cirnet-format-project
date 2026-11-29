@@ -202,6 +202,7 @@ pub(crate) struct ArchiveLimits {
 pub(crate) struct Member {
     pub(crate) index: usize,
     pub(crate) bytes: u64,
+    pub(crate) compression: zip::CompressionMethod,
 }
 
 pub(crate) struct IndexedArchive<R> {
@@ -263,6 +264,7 @@ pub(crate) fn open<R: Read + Seek>(
                 Member {
                     bytes: entry.size(),
                     index,
+                    compression: entry.compression(),
                 },
             )
             .is_some()

@@ -88,6 +88,10 @@ lượng đối với tải byte và phương pháp đo đỉnh bộ nhớ. Ki�
 chỉ xác minh, xác minh kèm chuẩn bị, và công bố hoàn chỉnh đo các công việc
 khác nhau. Ghi riêng chi phí đồng bộ hoặc sao chép khi đo được.
 
+Dùng `cargo bench --locked --bench workloads -- --incremental` để đo xác
+thực đầy đủ, tái sử dụng sau khi đối chiếu digest và giao dịch sửa một tài
+liệu. Dùng `--engineering` để đo giải mã và chiếu tài liệu có kiểu.
+
 ## Bằng chứng lịch sử
 
 [Báo cáo kiểm chứng và benchmark 0.1.0 gốc](../../history/v0.1.0-verification.md)
@@ -98,5 +102,8 @@ artifact. [Lần chạy CI của baseline](https://github.com/cirnetlab/cirnet-f
 ghi lại ứng viên đã kiểm tra trên Windows, các phạm vi còn thiếu kiểm chứng,
 so sánh benchmark và digest artifact.
 
+[Báo cáo kiểm chứng định dạng kỹ thuật gốc](../../history/v0.2.0-canonical-format-qualification.md)
+ghi kết quả schema 1.1, dữ liệu tương thích và phép đo xác thực tăng dần.
+
 <!-- source: docs/en/contributing/verification.md -->
-<!-- source-sha256: 7c236b3eddbd105667f98c55d5fd0850eb0e9dbc2e279d841d6b340938b34940 -->
+<!-- source-sha256: 1b7f8a913b34aae82ed3090838cc851ce37e135ed2c157dc1760d8e6c01cbf67 -->

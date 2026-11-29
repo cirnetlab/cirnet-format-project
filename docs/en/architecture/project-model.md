@@ -42,13 +42,15 @@ use existing manifest relationships and exact content digests to resolve
 local library, model and schematic instance references. The graph remains
 the authority for registered resource relationships. An engineering
 reference also identifies the exact typed object inside its target.
+See the [CircuitGraph field mapping](circuitgraph-mapping.md) for
+historical exchange compatibility and adapter ownership.
 
 ## Document capabilities
 
 Envelope inspection and structural decoding establish container-level facts.
 Use `CodecRegistry` to determine domain capabilities by document kind, envelope
-version and schema version. Format Core includes the three engineering
-codecs for their exact 1.0 schema keys. Register other owner validation,
+version and schema version. Format Core includes codecs for the exact 1.0
+and 1.1 engineering schema keys. Register other owner validation,
 writing and migration capabilities through `CodecRegistration`.
 Unsupported documents can be inspected and transferred
 byte-for-byte when the operation allows preservation. Their registry identity

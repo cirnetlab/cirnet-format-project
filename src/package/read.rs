@@ -20,15 +20,13 @@ use zip::ZipArchive;
 struct Archive<R> {
     zip: ZipArchive<R>,
     inventory: Inventory,
-    locations: BTreeMap<ProjectPath, usize>,
+    members: BTreeMap<ProjectPath, archive::Member>,
 }
 
 impl<R: Read + Seek> Archive<R> {
     fn open(reader: R, limits: &Limits, operation: &mut Operation<'_>) -> Result<Self> {
         let archive::IndexedArchive {
-            mut zip,
-            members: index,
-            ..
+            mut zip, members, ..
         } = archive::open(
             reader,
             &archive::ArchiveLimits {
@@ -41,14 +39,10 @@ impl<R: Read + Seek> Archive<R> {
             },
             &mut || operation.check(None, 0),
         )?;
-        let locations: BTreeMap<_, _> = index
-            .into_iter()
-            .map(|(name, member)| (name, member.index))
-            .collect();
-        let index = *locations
+        let inventory_member = members
             .get(&path(INVENTORY_ENTRY))
             .ok_or_else(|| Error::Missing(INVENTORY_ENTRY.into()))?;
-        let inventory_size = zip.by_index_raw(index).map_err(archive_error)?.size();
+        let inventory_size = inventory_member.bytes;
         check_limit(
             "inventory bytes",
             inventory_size,
@@ -56,7 +50,8 @@ impl<R: Read + Seek> Archive<R> {
         )?;
         operation.check(Some(INVENTORY_ENTRY), 0)?;
         let inventory_bytes = read_bounded(
-            zip.by_index(index).map_err(archive_error)?,
+            zip.by_index(inventory_member.index)
+                .map_err(archive_error)?,
             inventory_size,
             INVENTORY_ENTRY,
             |bytes| operation.check(Some(INVENTORY_ENTRY), bytes),
@@ -79,12 +74,12 @@ impl<R: Read + Seek> Archive<R> {
         if inventory.algorithm != "sha256" {
             return Err(Error::Integrity("unsupported inventory algorithm".into()));
         }
-        if inventory.entries.len() != locations.len().saturating_sub(1)
+        if inventory.entries.len() != members.len().saturating_sub(1)
             || inventory.entries.contains_key(&path(INVENTORY_ENTRY))
             || inventory
                 .entries
                 .keys()
-                .any(|name| !locations.contains_key(name))
+                .any(|name| !members.contains_key(name))
         {
             return Err(Error::Integrity(
                 "inventory membership differs from archive".into(),
@@ -93,8 +88,7 @@ impl<R: Read + Seek> Archive<R> {
         let mut total = inventory_size;
         for (name, expected) in &inventory.entries {
             operation.check(None, 0)?;
-            let entry = zip.by_index_raw(locations[name]).map_err(archive_error)?;
-            if entry.size() != expected.bytes {
+            if members[name].bytes != expected.bytes {
                 return Err(Error::Integrity(format!("size of {name}")));
             }
             total = total.saturating_add(expected.bytes);
@@ -103,7 +97,7 @@ impl<R: Read + Seek> Archive<R> {
         Ok(Self {
             zip,
             inventory,
-            locations,
+            members,
         })
     }
 
@@ -123,7 +117,7 @@ impl<R: Read + Seek> Archive<R> {
         check_limit("declared ZIP member bytes", expected.bytes, limit)?;
         let entry = self
             .zip
-            .by_index(self.locations[name])
+            .by_index(self.members[name].index)
             .map_err(archive_error)?;
         let (bytes, sha256) =
             transfer_with(entry, writer, expected.bytes, name.as_str(), |bytes| {
@@ -172,16 +166,12 @@ impl<R: Read + Seek> Inspected<R> {
                 archive.inventory.entries[&name].bytes,
                 limit_for(&manifest, &name, doc, limits),
             )?;
-            if doc.is_some_and(|entry| manifest.is_cad_document(entry)) {
-                let member = archive
-                    .zip
-                    .by_index_raw(archive.locations[&name])
-                    .map_err(archive_error)?;
-                if member.compression() != zip::CompressionMethod::Stored {
-                    return Err(Error::Package(format!(
-                        "CAD container {name} must be stored"
-                    )));
-                }
+            if doc.is_some_and(|entry| manifest.is_cad_document(entry))
+                && archive.members[&name].compression != zip::CompressionMethod::Stored
+            {
+                return Err(Error::Package(format!(
+                    "CAD container {name} must be stored"
+                )));
             }
         }
         Ok(Self {
@@ -212,7 +202,7 @@ impl<R: Read + Seek> Inspected<R> {
                 operation.check(Some(name.as_str()), 0)?;
                 let member = archive
                     .zip
-                    .by_index_seek(archive.locations[&name])
+                    .by_index_seek(archive.members[&name].index)
                     .map_err(archive_error)?;
                 verify_registered_cad_with(entry, member, limits, || operation.check(None, 0))?;
                 let mut writer = stage.create(&name)?;

@@ -1,4 +1,4 @@
-# Engineering domain schemas 1.0
+# Engineering domain schemas
 
 The following payload contracts use the existing
 [JSON Document Envelope 1.0](../1.0/README.md) with the exact keys below. The
@@ -10,6 +10,9 @@ registry. The envelope ID is the document's registered ID.
 | `.cirlib` | `library` | `cirnet-library-1.0` | [Library](cirnet-library-1.0.schema.json) |
 | `.cirsch` | `schematic` | `cirnet-schematic-1.0` | [Schematic](cirnet-schematic-1.0.schema.json) |
 | `.cir3d` | `assembly` | `cirnet-assembly-1.0` | [Assembly](cirnet-assembly-1.0.schema.json) |
+| `.cirlib` | `library` | `cirnet-library-1.1` | [Authored library](cirnet-library-1.1.schema.json) |
+| `.cirsch` | `schematic` | `cirnet-schematic-1.1` | [Authored schematic](cirnet-schematic-1.1.schema.json) |
+| `.cir3d` | `assembly` | `cirnet-assembly-1.1` | [Authored assembly](cirnet-assembly-1.1.schema.json) |
 
 ## Wire contract
 
@@ -43,6 +46,68 @@ Existing payload keys, CircuitGraph 1.0–1.2, PCB documents and CAD containers
 keep their established contracts. Unsupported versions stay byte-preserving.
 Migration requires an independently validated, explicit transition.
 The registry accepts owner-supplied transitions to and from the typed keys.
+
+The 1.1 payloads contain the corresponding 1.0 object under `library`,
+`schematic`, or `assembly` and additional typed fields beside it. This
+retains the exact 1.0 schema and makes new authoritative facts visible only
+to a reader of the new schema key. A 1.0 writer must preserve a 1.1 file
+as opaque authored content. An explicit 1.0 to 1.1 migration preserves
+the envelope resource ID, extensions and all existing payload information.
+To reverse it, prove the additional facts can be preserved by the target or
+reject the conversion. Neither JSON Envelope nor package profile versions
+change when adopting these keys.
+
+## Authored data in 1.1
+
+- Library ports name a logical pin within an exact component revision. Port
+  direction, width from 1 to 65,536, and optional signal domain describe
+  the authored interface. Direction must agree with explicit input,
+  output and bidirectional pin functions. Pins marked no-connect have
+  no port. Component controls declare 1–64 bit values for
+  persistent switch and source state, including controls driving output
+  ports. Controls and electrical ports have separate identities.
+- Board contacts have unique IDs within a board revision and positions in
+  millimetres in the board frame. An intrinsic node lists its contacts.
+  Membership is exclusive across nodes. An ungrouped contact is isolated.
+  Board definitions are reusable. The project pins the library revision and
+  selects an exact board ID and board revision. Model and insertion assets
+  use declared `dependency` edges and SHA-256 locks.
+- A physical package selects exactly one existing component revision and
+  variant with a footprint. It may reference a native model and declare a
+  typed lead section. A mechanical profile selects that package revision and
+  a geometry revision. Exits refer to physical terminals, with body-local
+  positions and optional normalized direction vectors. Length, clearance,
+  and bend metadata use millimetres. Unknown geometry can remain in a pinned
+  asset. Loaders do not solve geometry or evaluate derived routes.
+- A schematic can assign domains to authored nets and give annotations style
+  in integer nanometres and RGB channels from 0 to 255. Memory configuration
+  belongs to an instance and named slot. Depth is nonzero and width is
+  1–64 bits. Inline words are lowercase hexadecimal strings with no leading
+  zero except the value `0`. They appear in ascending address order and
+  exactly match depth. An optional pinned asset is an alternate initialization
+  source with a caller-selected encoding. Neither source is required to
+  describe a configured but unspecified image. An initial port input must
+  resolve to a declared single-bit digital, clock, or unspecified-domain
+  input or bidirectional port. An initial control word must fit the exact
+  declared component control width. These fields describe authored intent.
+- The assembly's placed part identifies an exact component and package, with
+  an optional precise mechanical profile and geometry revision. Each mounted
+  part is a child of its board placement or remains a free placement without
+  a mount. Terminal bindings name contacts on that exact board revision.
+  Each contact receives at most one mounted part-terminal binding. Rigid
+  mounts carry no flexible leads or routing templates. Flexible mounts select
+  a mechanical profile and may provide manual board-local control points or
+  an automatic routing template token. Each authored lead has an exit in the
+  profile, a bound terminal and no more than the declared number of controls.
+- A jumper names two authored board/contact endpoints and optional shape
+  and visual intent. Its point frame is the named assembly instance, or the
+  assembly root world frame when omitted. Units are millimetres. A jumper,
+  a mount and intrinsic nodes provide physical associations for a derived
+  topology view. They never mutate the schematic's authored nets. A consumer
+  may compare the two views and report discrepancies.
+
+See the [CircuitGraph mapping](../../docs/en/architecture/circuitgraph-mapping.md)
+for historical units, identities, authority, migration and projections.
 
 ## Project context and locks
 

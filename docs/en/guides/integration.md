@@ -59,6 +59,31 @@ resource digests. A library dependency or model reference resolves via a
 local registered resource and its declared manifest link. Use a staged
 `ChangeSet` to update both a pinned dependency and its dependents.
 
+Working projects reuse validated local facts for matching document IDs,
+schema keys and SHA-256 digests under the project's fixed limits. Every
+validation reads current bytes and resolves relationships and dependency
+revisions against the current candidate. Use
+`Project::validate_engineering_full` to rebuild facts from scratch.
+Applications can read the typed 1.1 library, schematic and assembly
+variants and use their existing nested 1.0 objects for legacy projections.
+Board contact groups and assembly bindings describe authored physical
+relationships. Derive topology from them independently of schematic nets.
+
+For example, given a registered entry and its exact input bytes, preserve
+the envelope extensions when editing and encoding a schematic:
+
+```rust
+use cirnet_format_project::{DocumentEntry, Limits, Result, engineering::EngineeringDocument};
+
+fn normalize_schematic(entry: &DocumentEntry, bytes: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    let (document, extensions) = EngineeringDocument::decode(entry, bytes, limits)?;
+    if let EngineeringDocument::AuthoredSchematic(ref authored) = document {
+        let _connectivity = authored.schematic.netlist()?;
+    }
+    document.encode(entry, extensions, limits)
+}
+```
+
 Package inspection reads the manifest. Full import verification validates
 member integrity and supported engineering reference locks before
 publication. Retain the original bytes when forwarding unsupported

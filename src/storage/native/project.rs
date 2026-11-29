@@ -20,6 +20,7 @@ use std::{
     fs::File,
     io::{Cursor, Read},
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
 };
 /// An independently opened manifest snapshot, with an optimistic revision token.
 pub struct Project {
@@ -31,6 +32,7 @@ pub struct Project {
     documents: HashMap<String, usize>,
     assets: HashMap<String, usize>,
     libraries: HashMap<String, usize>,
+    engineering: Mutex<crate::engineering::EngineeringIndex>,
 }
 
 #[derive(Debug)]
@@ -98,9 +100,15 @@ impl Project {
         transaction::recovery::ensure_clean(&root)?;
         let project = Self::from_parts(root, manifest_path, manifest, Digest::of(&bytes), limits);
         project.validate_resources()?;
-        crate::engineering::validate_candidate(&project, &project.manifest, &Default::default())?;
+        let index = crate::engineering::validate_candidate(
+            &project,
+            &project.manifest,
+            &Default::default(),
+            false,
+        )?;
         let file = temp_bytes(&project.root, &bytes)?;
         let publication = persist_new(file, &project.root.join(project.manifest_path.as_path()))?;
+        project.accept_engineering(index);
         Ok(CreateProjectOutcome {
             project,
             publication,
@@ -141,6 +149,7 @@ impl Project {
             documents,
             assets,
             libraries,
+            engineering: Mutex::default(),
         }
     }
 
@@ -376,11 +385,37 @@ impl Project {
     /// Validate supported engineering schemas and their exact project references on demand.
     /// Opening the project remains manifest-first.
     pub fn validate_engineering(&self) -> Result<()> {
+        self.validate_engineering_with_reuse(true)
+    }
+
+    /// Rebuild local engineering facts from the current file bytes without consulting the cache.
+    pub fn validate_engineering_full(&self) -> Result<()> {
+        self.validate_engineering_with_reuse(false)
+    }
+
+    fn validate_engineering_with_reuse(&self, reuse: bool) -> Result<()> {
         let _lock = write_lock(self.root())?;
         self.ensure_no_pending()?;
         self.check_revision()?;
-        crate::engineering::validate_candidate(self, self.manifest(), &Default::default())?;
-        self.check_revision()
+        let index = crate::engineering::validate_candidate(
+            self,
+            self.manifest(),
+            &Default::default(),
+            reuse,
+        )?;
+        self.check_revision()?;
+        self.accept_engineering(index);
+        Ok(())
+    }
+
+    pub(crate) fn engineering_cache(&self) -> MutexGuard<'_, crate::engineering::EngineeringIndex> {
+        self.engineering
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn accept_engineering(&self, index: crate::engineering::EngineeringIndex) {
+        *self.engineering_cache() = index;
     }
 
     /// Replace one document with no hard dependencies or separate declared reads.
@@ -483,13 +518,15 @@ impl Project {
             },
         )?;
         if let Some((manifest, revision)) = published.manifest {
-            *self = Self::from_parts(
+            let mut next = Self::from_parts(
                 self.root.clone(),
                 self.manifest_path.clone(),
                 manifest,
                 revision,
                 self.limits,
             );
+            std::mem::swap(&mut self.engineering, &mut next.engineering);
+            *self = next;
         }
         Ok(published.outcome)
     }

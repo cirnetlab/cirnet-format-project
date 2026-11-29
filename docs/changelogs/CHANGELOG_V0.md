@@ -6,6 +6,10 @@
 
 ### Added
 
+- Add engineering schema 1.1 for authored board contacts, physical mounts,
+  flexible leads, signal ports, initial control state and memory.
+- Document field-level CircuitGraph 1.0–1.2 ownership and conversion rules.
+
 - Add versioned library, schematic and assembly payloads with typed Rust
   codecs, generated Draft 2020-12 schemas and domain-specific checks.
 - Validate exact library, component, model and schematic references during
@@ -25,6 +29,12 @@
 - Add typed create and export publication results and transaction rejection recovery requirements.
 
 ### Changed
+
+- Reuse bounded digest-keyed engineering facts across native validation
+  and transactions while checking all reference locks against current bytes.
+- Decode typed payloads without cloning the intermediate JSON tree.
+- Use the preflight archive index for package member sizes and compression
+  checks, avoiding repeated ZIP entry lookups before streaming verification.
 
 - Recheck the streamed source members of native exports before publication.
 - Standardize shared English major-version changelog navigation and add

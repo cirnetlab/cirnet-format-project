@@ -42,13 +42,15 @@ dùng quan hệ manifest sẵn có và digest nội dung chính xác để phân
 tham chiếu cục bộ tới thư viện, mô hình và thể hiện sơ đồ mạch. Đồ thị là
 nguồn có thẩm quyền về quan hệ tài nguyên đã đăng ký. Tham chiếu kỹ thuật
 còn xác định đúng đối tượng có kiểu bên trong tài nguyên đích.
+Xem [ánh xạ trường CircuitGraph](circuitgraph-mapping.md) về tương thích dữ
+liệu trao đổi cũ và quyền sở hữu của adapter.
 
 ## Khả năng xử lý tài liệu
 
 Kiểm tra envelope và giải mã cấu trúc xác lập thông tin ở cấp vỏ tài liệu.
 Dùng `CodecRegistry` để xác định khả năng chuyên ngành theo loại tài liệu,
-phiên bản envelope và phiên bản schema. Format Core tích hợp ba codec kỹ thuật
-cho đúng các khóa schema 1.0. Đăng ký các khả năng xác thực, ghi và chuyển
+phiên bản envelope và phiên bản schema. Format Core tích hợp codec kỹ thuật
+cho đúng các khóa schema 1.0 và 1.1. Đăng ký các khả năng xác thực, ghi và chuyển
 đổi khác của bên sở hữu qua `CodecRegistration`. Có thể kiểm tra
 và chuyển nguyên byte tài liệu chưa được hỗ trợ khi thao tác cho phép bảo
 toàn dữ liệu. Định danh trong sổ đăng ký và dữ liệu chưa hiểu vẫn được giữ
@@ -63,4 +65,4 @@ xác thực ngữ nghĩa và khả năng ghi riêng. Xem
 số, quan hệ và đường dẫn.
 
 <!-- source: docs/en/architecture/project-model.md -->
-<!-- source-sha256: ba8dceae3fe7c15ba07a1fb96c4790bdc11bb2bf4b9fba37351774a6468ac8e7 -->
+<!-- source-sha256: a0bfcbedfaa09d41683f7ac15e1353a4bacac4f83798f6a9052d430583c41ac8 -->

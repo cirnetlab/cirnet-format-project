@@ -60,9 +60,33 @@ mô hình được phân giải qua tài nguyên cục bộ đã đăng ký và 
 khai báo trong manifest. Dùng `ChangeSet` qua vùng staging để cập nhật
 đồng thời phụ thuộc đã khóa và các tài liệu sử dụng nó.
 
+Dự án làm việc tái sử dụng dữ liệu nội bộ đã xác thực khi ID tài liệu, khóa
+schema và digest SHA-256 trùng khớp trong cùng giới hạn của dự án. Mỗi lượt
+đọc byte hiện tại và phân giải quan hệ cùng revision phụ thuộc theo ứng viên
+hiện tại. Dùng `Project::validate_engineering_full` để dựng lại toàn bộ dữ
+liệu xác thực. Ứng dụng có thể đọc các biến thể thư viện, sơ đồ và lắp ráp
+1.1 có kiểu và dùng các đối tượng 1.0 lồng bên trong để chiếu dạng cũ.
+Nhóm tiếp điểm và liên kết trong assembly mô tả quan hệ vật lý do người dùng
+thiết kế. Dẫn xuất topology từ các quan hệ đó độc lập với net sơ đồ mạch.
+
+Ví dụ sau lấy mục đã đăng ký và byte đầu vào chính xác, rồi giữ phần mở rộng
+của envelope khi chỉnh sửa và ghi lại sơ đồ:
+
+```rust
+use cirnet_format_project::{DocumentEntry, Limits, Result, engineering::EngineeringDocument};
+
+fn normalize_schematic(entry: &DocumentEntry, bytes: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    let (document, extensions) = EngineeringDocument::decode(entry, bytes, limits)?;
+    if let EngineeringDocument::AuthoredSchematic(ref authored) = document {
+        let _connectivity = authored.schematic.netlist()?;
+    }
+    document.encode(entry, extensions, limits)
+}
+```
+
 Kiểm tra metadata gói đọc manifest. Xác minh nhập đầy đủ kiểm tra tính
 toàn vẹn thành phần và các khóa tham chiếu kỹ thuật được hỗ trợ trước
 khi công bố. Giữ byte gốc khi chuyển tiếp tài liệu chưa được hỗ trợ.
 
 <!-- source: docs/en/guides/integration.md -->
-<!-- source-sha256: 82ad40c775ebcef11b0974e36d5e58eff45b5646c32233a404aff7839305f298 -->
+<!-- source-sha256: 18274f21c6ef076e9fa85a8ae0f60b2e31b3d878c8f3587b7ca8e8a7e6378665 -->

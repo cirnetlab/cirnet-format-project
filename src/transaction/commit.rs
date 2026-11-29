@@ -11,6 +11,7 @@ use crate::storage::{
 use crate::{
     Digest, DocumentEntry, Error, Manifest, Resource, Result, decode_document,
     document::{CadReadSeek, require_supported_cad, verify_registered_cad},
+    engineering::ProposedBytes,
     error::io,
     hash_reader,
     integrity::transfer,
@@ -119,10 +120,11 @@ fn in_place<R: Read>(
             false,
             project.limits(),
         )?;
-        crate::engineering::validate_candidate(
+        let engineering = crate::engineering::validate_candidate(
             project,
             project.manifest(),
-            &HashMap::from([(&entry.path, (stage.path(), &digest))]),
+            &HashMap::from([(&entry.path, ProposedBytes::Staged(stage.path(), &digest))]),
+            true,
         )?;
         stage
             .as_file()
@@ -132,6 +134,7 @@ fn in_place<R: Read>(
         verify_expected(project, &changes.expected, None)?;
         project.check_revision()?;
         let completion = crate::storage::replace_temp(stage, &destination)?;
+        project.accept_engineering(engineering);
         return Ok(replacement_outcome(
             project, entry, digest, true, completion,
         ));
@@ -163,18 +166,21 @@ fn in_place<R: Read>(
             registry,
             validate,
         )?;
+        let engineering = crate::engineering::validate_candidate(
+            project,
+            project.manifest(),
+            &HashMap::from([(&entry.path, ProposedBytes::Buffered(&current, &digest))]),
+            true,
+        )?;
         let staging = crate::storage::temp_bytes(
             destination.parent().expect("project resource has parent"),
             &current,
         )?;
-        crate::engineering::validate_candidate(
-            project,
-            project.manifest(),
-            &HashMap::from([(&entry.path, (staging.path(), &digest))]),
-        )?;
         verify_expected(project, &changes.expected, None)?;
         project.check_revision()?;
-        crate::storage::replace_temp(staging, &destination)?
+        let completion = crate::storage::replace_temp(staging, &destination)?;
+        project.accept_engineering(engineering);
+        completion
     };
     Ok(replacement_outcome(
         project, entry, digest, published, completion,
@@ -358,9 +364,14 @@ fn manifest_change<R: Read>(
         let staged = list
             .iter()
             .zip(&staged_paths)
-            .map(|(file, path)| (&file.path, (path.as_path(), &file.digest)))
+            .map(|(file, path)| {
+                (
+                    &file.path,
+                    ProposedBytes::Staged(path.as_path(), &file.digest),
+                )
+            })
             .collect();
-        crate::engineering::validate_candidate(project, &next, &staged)?;
+        let engineering = crate::engineering::validate_candidate(project, &next, &staged, true)?;
         let anchor_stage = stage.join(ANCHOR_STAGE);
         let mut file = recovery::create_file(&anchor_stage)?;
         file.write_all(&manifest_bytes)
@@ -386,10 +397,12 @@ fn manifest_change<R: Read>(
         }
         verify_expected(project, &expected, None)?;
         project.check_revision()?;
-        crate::storage::replace_staged(
+        let completion = crate::storage::replace_staged(
             &anchor_stage,
             &project.root().join(project.manifest_path().as_path()),
-        )
+        )?;
+        project.accept_engineering(engineering);
+        Ok(completion)
     })();
     let mut completion = match result {
         Ok(completion) => completion,

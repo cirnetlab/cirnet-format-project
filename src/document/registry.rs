@@ -3,7 +3,9 @@ use crate::{DocumentEntry, Error, Limits, Result, engineering, manifest::check_t
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::LazyLock;
 
-static ENGINEERING_CODECS: LazyLock<[CodecRegistration; 3]> = LazyLock::new(|| {
+static ENGINEERING_CODECS: LazyLock<
+    [CodecRegistration; engineering::EngineeringSchema::ALL.len()],
+> = LazyLock::new(|| {
     engineering::EngineeringSchema::ALL.map(|schema| CodecRegistration {
         key: CodecKey {
             kind: DocumentKind::from(schema.kind()),
