@@ -49,7 +49,7 @@ giải ràng buộc, đánh giá hình học và chuyển đổi thuộc phạm 
 | Thiết kế ZIP `.sc`, `.solidcraft` cũ hoặc JSON thuần | Nhận diện theo byte và thẻ định dạng tường minh. Nhận diện header `solidcraft-container/1` của upstream và các thẻ cũ được hỗ trợ. Giữ nguồn gốc khi chưa chắc chuyển đổi hoặc trao đổi hai chiều sẽ bảo toàn dữ liệu. Tạo header và bảng kiểm kê CIRNET cho các payload đã xác minh. |
 | JSON tài liệu `solidcraft/N`, `solvecraft/N` cũ và v1 không có thẻ | Ghi họ vào `schema.format` và phiên bản vào `schema.version`. Ví dụ, ánh xạ `solidcraft/N` thành họ `solidcraft` và chuỗi phiên bản số `N`, giữ `format_pending` trong byte tài liệu. Giữ nguyên byte JSON khi không cần điều chỉnh, gồm trường chưa hiểu và độ chính xác số. Kiểm chứng phép chuyển đổi của bên sở hữu với các phiên bản và thay đổi đang chờ đã nhận diện. |
 | Thiết kế tham số | Giữ sketch, ràng buộc hình học, kích thước, tham số, biểu thức, cấu hình, thành phần, khớp, vật liệu và ngoại quan, kể cả gán theo mặt. Giữ thứ tự feature, trạng thái timeline, phụ thuộc, ID ổn định và tên hình học bền vững. Kiểm thử tham chiếu qua phép chuyển đổi tường minh. |
-| `step_blob`, `mesh_blob`, `image_blob` và các tham chiếu nguồn khác của bên sở hữu | Đối chiếu toàn bộ tham chiếu nguồn có thẩm quyền với bảng kiểm kê container. Giữ nguyên byte STEP, mesh và ảnh cùng cách mã hóa. Có thể giữ đường dẫn upstream `blobs/<sha256>.<encoding>` khi bên sở hữu xác nhận mã hóa. Khi phải đổi đường dẫn, kiểm chứng ánh xạ tham chiếu chính xác và thuận nghịch. |
+| `step_blob`, `mesh_blob`, `image_blob` và các tham chiếu nguồn khác của bên sở hữu | Đối chiếu toàn bộ tham chiếu nguồn có thẩm quyền với bảng kiểm kê container. Giữ nguyên byte STEP, mesh, bản ghi import và ảnh cùng cách mã hóa. Có thể giữ đường dẫn upstream `blobs/<sha256>.<encoding>` khi bên sở hữu xác nhận mã hóa. Khi phải đổi đường dẫn, kiểm chứng ánh xạ tham chiếu chính xác và thuận nghịch. |
 | Mã hóa body nguyên bản | Giữ nguyên dữ liệu B-rep native của upstream. Envelope body đã rà soát có chữ ký `SCBREP05` và chứa schema hình học 4. Phiên bản envelope body và schema hình học độc lập với phiên bản tài liệu và container CAD. Chỉ đưa body native vào nội dung bắt buộc khi tài liệu của bên sở hữu xác định đó là dữ liệu có thẩm quyền. |
 | `cache/preview.*` và `cache/model.json` cùng `cache/bodies.bin` | Bảo toàn hoặc tái tạo payload dẫn xuất tương thích qua bên sở hữu. Gắn cache với digest thiết kế có thẩm quyền, blob bắt buộc và các đầu vào đánh giá, nhà tạo, kernel, mã hóa được hỗ trợ. Cần ánh xạ tường minh giữa metadata cache của upstream và CIRNET. Tính lại khi chưa xác định được tính tương thích hoặc hợp lệ. |
 | Trao đổi STEP và GLB | Giữ nguyên nguồn STEP khi đó là đầu vào thiết kế. Bên sở hữu sẽ xác định luồng nhập xuất STEP cho B-rep và lắp ráp, cùng trao đổi GLB để hiển thị, có đơn vị, trục, thể hiện, ngoại quan và báo cáo mất dữ liệu. Bảo toàn thiết kế tham số có thẩm quyền độc lập với dữ liệu trao đổi. |
@@ -61,10 +61,37 @@ phân. Kiểm chứng cần fixture có quyền sử dụng để so sánh trư�
 ZIP giống nhau xác lập quy ước lưu trữ. Khả năng nhập xuất upstream cần
 kiểm chứng riêng.
 
+## Kiểm chứng lưu trữ
+
+Harness kiểm thử native tạo lại archive lưu trữ SolidCraft từ tài liệu
+CIRNET và các phần đã lập chỉ mục, xác minh. Harness giữ nguyên byte của
+tài liệu, header, tham chiếu blob, bản vẽ và dữ liệu plugin nếu có. Archive
+gốc được giữ riêng để có thể khôi phục đúng byte. Header và sidecar chưa
+biết, nội dung đã ký chưa xác minh nguồn gốc và tham chiếu bắt buộc chưa
+giải quyết cần được bảo toàn dạng opaque. Format không cấp khả năng chuyên
+ngành cho các tệp đó.
+
+Revision upstream đã kiểm chứng giữ họ container và các định danh envelope
+native hiện có. Revision này bổ sung kiểm thử cấu hình bật tắt khớp và thư
+mục timeline, ghi trạng thái đầu mút Frame Member trong kết quả đánh giá mô
+hình và đổi cách lưu có chữ ký và nguồn gốc. Giữ nguyên `format_pending`,
+cấu hình đã tạo và byte nguồn gốc. Kiểm thử bỏ sidecar preview, model và
+thumbnail đã nhận diện khỏi archive tạo lại và giữ chúng trong byte gốc.
+Để dùng lại cache đã ánh xạ, bên sở hữu cần xác minh version upstream,
+digest payload, producer, kernel, nguồn đánh giá và nền tảng tương ứng.
+
+SolidCraft mặc định giới hạn tệp thiết kế ở 256 MiB, 10.000 phần và 768 MiB
+sau giải nén, với giới hạn 512 MiB mỗi phần STEP, mesh và `.records`.
+Đường CAD đã đăng ký của CIRNET mặc định giới hạn archive ở 512 MiB,
+tài liệu CAD ở 32 MiB, ZIP ở 8.192 phần và tỷ lệ nén ở 2.048:1.
+Hồ sơ áp dụng phải đáp ứng toàn bộ giới hạn. Cả hai đều giới hạn xử lý ZIP.
+Nếu không thể ghi archive tương thích, hãy giữ nguồn dưới dạng tài nguyên
+opaque khi hồ sơ hỗ trợ.
+
 ## Tài liệu upstream đã rà soát
 
 Tham chiếu SolidCraft là commit
-`d94d83c2897df16607000e81e420b373bfa48ecc`. Hướng dẫn kiến trúc dựa trên cấu
+`e4b5b7f515939909d9eb6460c81b57c97b9451f6`. Hướng dẫn kiến trúc dựa trên cấu
 trúc lưu thiết kế, mô hình chuyển đổi, blob định địa chỉ theo nội dung và
 cache xem trước tách khỏi cache mô hình đã đánh giá. Workspace upstream
 khai báo giấy phép MIT OR Apache-2.0 cho mã. Thương hiệu, hình biểu tượng
@@ -72,9 +99,9 @@ và nội dung bên thứ ba có điều khoản riêng. Rà soát quyền sử 
 công với từng fixture hoặc đoạn mã tái sử dụng trong tương lai. Tài liệu này
 dùng các nguồn upstream để tham khảo kiến trúc.
 
-- [Container thiết kế](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/docs/design-container.md) · [B-rep nguyên bản](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/docs/native-brep.md)
-- [Bộ đọc, bộ ghi và cơ chế phiên bản](https://github.com/tangency-labs/solidcraft/tree/d94d83c2897df16607000e81e420b373bfa48ecc/crates/format) · [Phiên bản tài liệu](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/crates/doc/src/format.rs) · [Biểu diễn blob](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/crates/doc/src/blob.rs) · [I/O thiết kế và kiểm thử tương thích](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/crates/io/src/design.rs)
-- [Thông báo của dự án](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/NOTICE) · [MIT](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/LICENSE-MIT) · [Apache-2.0](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/LICENSE-APACHE) · [Giấy phép thương hiệu](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/LICENSE-BRAND) · [Ghi công](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/ATTRIBUTION.md) · [Giấy phép bên thứ ba](https://github.com/tangency-labs/solidcraft/blob/d94d83c2897df16607000e81e420b373bfa48ecc/THIRD-PARTY-LICENSES.txt)
+- [Container thiết kế](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/docs/design-container.md) · [B-rep nguyên bản](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/docs/native-brep.md)
+- [Bộ đọc, bộ ghi và cơ chế phiên bản](https://github.com/tangency-labs/solidcraft/tree/e4b5b7f515939909d9eb6460c81b57c97b9451f6/crates/format) · [Phiên bản tài liệu](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/crates/doc/src/format.rs) · [Biểu diễn blob](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/crates/doc/src/blob.rs) · [I/O thiết kế và kiểm thử tương thích](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/crates/io/src/design.rs)
+- [Thông báo của dự án](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/NOTICE) · [MIT](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/LICENSE-MIT) · [Apache-2.0](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/LICENSE-APACHE) · [Giấy phép thương hiệu](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/LICENSE-BRAND) · [Ghi công](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/ATTRIBUTION.md) · [Giấy phép bên thứ ba](https://github.com/tangency-labs/solidcraft/blob/e4b5b7f515939909d9eb6460c81b57c97b9451f6/THIRD-PARTY-LICENSES.txt)
 
 <!-- source: docs/en/architecture/cad-container-v1.0.md -->
-<!-- source-sha256: 4fd541c1ba886de6d11ed1f40e6ba3a77448a533e84129192a8c4ec2f44af370 -->
+<!-- source-sha256: 7fad31bbfcbd723f77fe26259397018d4d3d7ce4c0167621561e49235e550953 -->

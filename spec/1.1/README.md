@@ -163,8 +163,10 @@ transaction must preserve each existing document representation.
 Manifest opt-in, a container-version change and a domain-schema change are
 distinct transitions. Owner migration registration must authorize the exact
 source and destination. The source codec must permit migration and the
-target codec must permit writes. The owner validates both representations
-and the proposed transition. The foundation supports one container
+target codec must permit writes. After verifying both containers and
+resolving the exact edge, run the owner validators in this order: source,
+transition, target. Each callback receives its seekable input positioned
+at byte zero. A validation failure prevents publication. The foundation supports one container
 version. For an authorized schema transition, use `WriteMode::Migrate`
 and a new immutable locator.
 Copying an original archive preserves local resource content. The CAD

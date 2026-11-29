@@ -210,10 +210,16 @@ impl CodecRegistry {
         if let Some((old, old_source)) = previous {
             let old_key = verified_key(old, old_source, limits)?;
             if migrate {
-                let transition = self
+                let ((source_key, _), transition) = self
                     .cad_migrations
-                    .get(&(old_key, key.clone()))
+                    .get_key_value(&(old_key, key.clone()))
                     .ok_or_else(|| unsupported("CAD migration", entry))?;
+                let source_codec = self
+                    .cad_registrations
+                    .get(source_key)
+                    .filter(|codec| codec.migratable)
+                    .ok_or_else(|| unsupported("CAD migration source", old))?;
+                validate_with(source_codec, old, old_source)?;
                 rewind(old_source, old)?;
                 rewind(current, entry)?;
                 transition(old, old_source, entry, current)?;

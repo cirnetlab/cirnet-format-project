@@ -308,6 +308,141 @@ mod native {
             first
         );
     }
+
+    #[test]
+    fn cad_migration_validates_source_transition_and_target_before_publication() {
+        use cirnet_format_project::transaction::{RecoveryRequirement, RecoveryState};
+        use std::cell::RefCell;
+
+        thread_local! {
+            static CALLS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+        }
+
+        fn check(
+            source: &mut dyn CadReadSeek,
+            stage: &'static str,
+            version: &str,
+        ) -> cirnet_format_project::Result<()> {
+            assert_eq!(source.stream_position().unwrap(), 0, "{stage}");
+            let mut consumed = Vec::new();
+            source.read_to_end(&mut consumed).unwrap();
+            let reader =
+                cad::CadReader::open(Cursor::new(consumed), &CadLimits::default()).unwrap();
+            assert_eq!(
+                reader.inspect().metadata.as_ref().unwrap().schema.version,
+                version
+            );
+            let contents: serde_json::Value =
+                serde_json::from_slice(reader.document_bytes().unwrap()).unwrap();
+            CALLS.with_borrow_mut(|calls| calls.push(stage));
+            if contents["reject"] == stage {
+                return Err(Error::Validation(stage.into()));
+            }
+            Ok(())
+        }
+
+        for (reject, expected) in [
+            ("source", &["source"][..]),
+            ("transition", &["source", "transition"]),
+            ("target", &["source", "transition", "target"]),
+            ("", &["source", "transition", "target"]),
+        ] {
+            CALLS.with_borrow_mut(Vec::clear);
+            let area = tempfile::tempdir().unwrap();
+            let anchor = area.path().join("bench.cirproj");
+            let original_path = area.path().join("design.circad");
+            let target_path = area.path().join("upgraded.circad");
+            let original = design(
+                "1",
+                &serde_json::to_vec(&serde_json::json!({"features":[1], "reject": reject}))
+                    .unwrap(),
+            );
+            let candidate = design(
+                "2",
+                &serde_json::to_vec(&serde_json::json!({"features":[1, 2], "reject": reject}))
+                    .unwrap(),
+            );
+            // A project can carry structurally valid bytes before an owner codec is available.
+            std::fs::write(&original_path, &original).unwrap();
+            let mut manifest = Manifest::new("project", "CAD migration", vec!["mechanical".into()]);
+            manifest.format_version = CAD_MANIFEST_FORMAT_VERSION.into();
+            let mut source_entry = entry("design.circad", "1");
+            source_entry
+                .extensions
+                .insert("fixture.keep".into(), serde_json::json!(true));
+            manifest.documents.push(source_entry.clone());
+            let limits = Limits::default();
+            let mut project = Project::create(&anchor, manifest.clone(), limits).unwrap();
+            let original_manifest_bytes = std::fs::read(&anchor).unwrap();
+            let reads = project.read_revisions(&["cad"]).unwrap();
+
+            let mut registry = CodecRegistry::new();
+            registry
+                .register_cad(CadCodecRegistration {
+                    key: codec_key("1"),
+                    validate: |_, bytes| check(bytes, "source", "1"),
+                    writable: false,
+                    migratable: true,
+                })
+                .unwrap();
+            registry
+                .register_cad(CadCodecRegistration {
+                    key: codec_key("2"),
+                    validate: |_, bytes| check(bytes, "target", "2"),
+                    writable: true,
+                    migratable: false,
+                })
+                .unwrap();
+            registry
+                .register_cad_migration(CadMigration {
+                    source: codec_key("1"),
+                    target: codec_key("2"),
+                    validate_transition: |old, old_bytes, new, new_bytes| {
+                        assert_eq!(old.id, new.id);
+                        assert_eq!(old.kind, new.kind);
+                        assert_eq!(old.extensions, new.extensions);
+                        assert_eq!(new_bytes.stream_position().unwrap(), 0);
+                        new_bytes.read_exact(&mut [0; 4]).unwrap();
+                        check(old_bytes, "transition", "1")
+                    },
+                })
+                .unwrap();
+
+            let mut next = manifest.clone();
+            next.documents[0].schema_version = "2".into();
+            next.documents[0].path = ProjectPath::new("upgraded.circad").unwrap();
+            let mut change = ChangeSet::new(project.revision().clone());
+            change.include_read_set(&reads).unwrap();
+            change.set_manifest(next.clone());
+            change.write(ResourceWrite::new(
+                "cad",
+                next.documents[0].path.clone(),
+                WriteMode::Migrate,
+                candidate.as_slice(),
+            ));
+            let result = project.apply_report(change, &registry);
+            if reject.is_empty() {
+                assert_eq!(result.unwrap().publication, PublicationStatus::Published);
+                assert_eq!(project.manifest(), &next);
+                assert_ne!(project.revision(), reads.manifest_revision());
+                assert_eq!(std::fs::read(&target_path).unwrap(), candidate);
+            } else {
+                let rejection = result.expect_err(reject);
+                assert!(matches!(rejection.cause, Error::Validation(message) if message == reject));
+                assert_eq!(rejection.recovery, RecoveryRequirement::Clean);
+                assert_eq!(project.manifest(), &manifest);
+                assert_eq!(project.revision(), reads.manifest_revision());
+                assert_eq!(std::fs::read(&anchor).unwrap(), original_manifest_bytes);
+                assert_eq!(project.read_document("cad").unwrap().bytes, original);
+                assert!(!target_path.exists());
+                let reopened = Project::open(&anchor, limits).unwrap();
+                assert_eq!(reopened.revision(), reads.manifest_revision());
+                assert_eq!(reopened.recover().unwrap().state, RecoveryState::Clean);
+            }
+            assert_eq!(std::fs::read(original_path).unwrap(), original);
+            CALLS.with_borrow(|calls| assert_eq!(calls, expected));
+        }
+    }
 }
 
 #[cfg(feature = "package")]

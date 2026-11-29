@@ -32,6 +32,11 @@
 
 ### Fixed
 
+- Validate the CAD migration source before running the registered transition
+  and target validators. Reject the transaction when any validator fails.
+- Add a test-only SolidCraft storage round trip with a local revision pin,
+  exact-byte inventories, opaque fallback and project package transfer.
+
 - Clean up operation-owned package files after pre-publication cancellation
   when ownership is verifiable. Report retained destinations and allow
   retry from a verified stage after clean rejection.

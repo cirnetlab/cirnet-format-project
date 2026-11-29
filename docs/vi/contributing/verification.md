@@ -50,6 +50,23 @@ node tests/check-schemas.cjs <path-to-ajv-dist-2020.js>
 cargo run --locked --release --example qualified_consumer -- <new-directory>
 ```
 
+## Migration CAD và lưu trữ SolidCraft
+
+Chạy hồi quy migration native và harness lưu trữ dùng nguồn đã ghim từ
+Format Core. Dùng checkout SolidCraft tại revision
+`e4b5b7f515939909d9eb6460c81b57c97b9451f6`.
+
+```powershell
+cargo test --offline --locked --test cad_project cad_migration_validates_source_transition_and_target_before_publication
+$env:CIRNET_SOLIDCRAFT_CHECKOUT = '<local SolidCraft checkout>'
+cargo test --offline --locked --test solidcraft_storage -- --include-ignored --nocapture
+```
+
+Harness đọc byte của đối tượng Git từ nguồn tham chiếu cục bộ, kiểm kê tài
+liệu và từng phần có thẩm quyền được tạo lại theo SHA-256. Harness chỉ bỏ
+sidecar dẫn xuất đã nhận diện khỏi bản tạo lại và giữ nguyên byte gốc.
+Phép thử bao phủ lưu trữ và chuyển project.
+
 ## Kiểm tra tài liệu
 
 Từ thư mục gốc kho mã này, dùng `check-docs --product --root .` từ checkout
@@ -82,4 +99,4 @@ ghi lại ứng viên đã kiểm tra trên Windows, các phạm vi còn thiếu
 so sánh benchmark và digest artifact.
 
 <!-- source: docs/en/contributing/verification.md -->
-<!-- source-sha256: d531508021657c4ec88652d1d5852704fd436259783775bfc16b49f215bb0314 -->
+<!-- source-sha256: 7c236b3eddbd105667f98c55d5fd0850eb0e9dbc2e279d841d6b340938b34940 -->

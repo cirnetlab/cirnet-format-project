@@ -50,6 +50,23 @@ node tests/check-schemas.cjs <path-to-ajv-dist-2020.js>
 cargo run --locked --release --example qualified_consumer -- <new-directory>
 ```
 
+## CAD migration and SolidCraft storage
+
+Run the native migration regression and the pinned local storage harness
+from Format Core. Use a SolidCraft checkout at revision
+`e4b5b7f515939909d9eb6460c81b57c97b9451f6`.
+
+```powershell
+cargo test --offline --locked --test cad_project cad_migration_validates_source_transition_and_target_before_publication
+$env:CIRNET_SOLIDCRAFT_CHECKOUT = '<local SolidCraft checkout>'
+cargo test --offline --locked --test solidcraft_storage -- --include-ignored --nocapture
+```
+
+The harness reads Git object bytes from the local reference. It inventories
+the design and each reconstructed authoritative part by SHA-256. It removes
+only the recognized derived sidecars from the reconstructed copy and retains
+the original bytes. This test covers storage and project transfer.
+
 ## Documentation checks
 
 From this repository root, use `check-docs --product --root .` from an approved
