@@ -2,6 +2,47 @@ use cirnet_format_project::{CodecRegistry, Document, DocumentEntry, Limits, Proj
 use serde_json::{Value, json};
 
 #[test]
+fn checked_decoding_records_only_validated_bytes_at_the_exact_revision() {
+    use cirnet_format_project::{
+        Digest, Manifest,
+        engineering::{CheckedEngineeringBytes, EngineeringDocument, EngineeringIndex},
+    };
+
+    let limits = Limits::default();
+    let entry = entry("schematic", "cirnet-schematic-1.0", "cirsch");
+    let bytes = Document::new(&entry, schematic())
+        .to_bytes(&limits)
+        .unwrap();
+    let mut manifest = Manifest::new("sample", "Sample", vec!["electronics".into()]);
+    manifest.documents.push(entry.clone());
+    let mut index = EngineeringIndex::new();
+    let tight = Limits {
+        max_json_bytes: 1,
+        ..limits
+    };
+    assert!(
+        index
+            .observe_decoded(&entry, CheckedEngineeringBytes::new(&bytes), &tight)
+            .is_err()
+    );
+    let checked = CheckedEngineeringBytes::new(&bytes);
+    assert_eq!(checked.revision(), &Digest::of(&bytes));
+    let observed = index.observe_decoded(&entry, checked, &limits).unwrap();
+    assert_eq!(
+        observed,
+        Some(EngineeringDocument::decode(&entry, &bytes, &limits).unwrap())
+    );
+    assert!(
+        index
+            .validate(&manifest, &limits, |_| Ok(Digest::of(b"different bytes")))
+            .is_err()
+    );
+    index
+        .validate(&manifest, &limits, |_| Ok(Digest::of(&bytes)))
+        .unwrap();
+}
+
+#[test]
 fn legacy_library_terminals_do_not_increase_project_reference_budget() {
     use cirnet_format_project::{Digest, Manifest, engineering::EngineeringIndex};
 

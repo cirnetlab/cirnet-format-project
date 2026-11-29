@@ -94,6 +94,26 @@ struct ComponentUse {
     parameters: Vec<(Id, super::ElectricalUnit)>,
 }
 
+/// Immutable bytes together with the digest computed by Format Core.
+#[derive(Debug)]
+pub struct CheckedEngineeringBytes<'a> {
+    bytes: &'a [u8],
+    revision: Digest,
+}
+
+impl<'a> CheckedEngineeringBytes<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            revision: Digest::of(bytes),
+        }
+    }
+
+    pub fn revision(&self) -> &Digest {
+        &self.revision
+    }
+}
+
 impl EngineeringIndex {
     pub fn new() -> Self {
         Self::default()
@@ -113,26 +133,60 @@ impl EngineeringIndex {
         limits: &Limits,
         revision: impl FnOnce() -> Digest,
     ) -> Result<()> {
+        self.observe_payload(entry, read, limits, revision)
+            .map(|_| ())
+    }
+
+    /// Collect reference facts and return the same validated typed document and extensions.
+    ///
+    /// The caller may compare the checked byte digest with its expected revision before
+    /// calling. Envelope identity, schema and limits are checked here. Cross-document
+    /// references still require [Self::validate] against a coherent manifest and digest provider.
+    /// An unknown schema or opaque envelope returns no typed document.
+    pub fn observe_decoded(
+        &mut self,
+        entry: &DocumentEntry,
+        input: CheckedEngineeringBytes<'_>,
+        limits: &Limits,
+    ) -> Result<Option<(EngineeringDocument, crate::Extensions)>> {
+        let read = crate::decode_document(entry, input.bytes, limits)?;
+        self.observe_payload(entry, read, limits, || input.revision)
+    }
+
+    fn observe_payload(
+        &mut self,
+        entry: &DocumentEntry,
+        read: DocumentRead<'_>,
+        limits: &Limits,
+        revision: impl FnOnce() -> Digest,
+    ) -> Result<Option<(EngineeringDocument, crate::Extensions)>> {
         let Some(schema) = EngineeringSchema::for_entry(entry) else {
-            return Ok(());
+            return Ok(None);
         };
         let mut facts = DocumentFacts::default();
-        let understood = if let DocumentRead::Envelope(Document { payload, .. }) = read {
-            facts.observe_domain(schema.parse(payload)?, limits)?;
-            true
+        let decoded = if let DocumentRead::Envelope(Document {
+            payload,
+            extensions,
+            ..
+        }) = read
+        {
+            let domain = schema.parse(payload)?;
+            facts.observe_domain(&domain, limits)?;
+            Some((domain, extensions))
         } else {
-            false
+            None
         };
         self.insert(
             entry,
             Arc::new(Observation {
                 schema,
                 revision: revision(),
-                understood,
+                understood: decoded.is_some(),
                 facts,
             }),
             limits,
-        )
+        )?;
+        Ok(decoded)
     }
 
     #[cfg(feature = "native")]
@@ -172,171 +226,38 @@ impl EngineeringIndex {
 }
 
 impl DocumentFacts {
-    fn observe_domain(&mut self, domain: EngineeringDocument, limits: &Limits) -> Result<()> {
+    fn observe_domain(&mut self, domain: &EngineeringDocument, limits: &Limits) -> Result<()> {
         match domain {
-            EngineeringDocument::Library(library) => {
-                let mut facts = LibraryFacts {
-                    version: library.version,
-                    variants: HashMap::new(),
-                    board_contacts: HashMap::new(),
-                    packages: HashMap::new(),
-                    profiles: HashMap::new(),
-                };
-                for definition in library.dependencies.into_iter().flatten() {
-                    self.require(Requirement::Library(definition), limits)?;
-                }
-                for symbol in library.symbols {
-                    if let Some(asset) = symbol.artwork {
-                        self.require(Requirement::Asset(asset), limits)?;
-                    }
-                }
-                for footprint in library.footprints {
-                    if let Some(asset) = footprint.artwork {
-                        self.require(Requirement::Asset(asset), limits)?;
-                    }
-                }
-                for component in library.components {
-                    for datasheet in component.datasheets.into_iter().flatten() {
-                        self.require(Requirement::Asset(datasheet), limits)?;
-                    }
-                    for variant in component.variants {
-                        let parameters: HashMap<_, _> = component
-                            .parameters
-                            .iter()
-                            .flatten()
-                            .map(|p| (p.id.clone(), p.unit))
-                            .collect();
-                        let mut fact = VariantFacts {
-                            parameters,
-                            ..VariantFacts::default()
-                        };
-                        self.charge(1 + fact.parameters.len() + variant.units.len(), limits)?;
-                        for unit in variant.units {
-                            self.charge(unit.pins.len(), limits)?;
-                            fact.units.insert(
-                                (unit.symbol, unit.unit),
-                                unit.pins
-                                    .into_iter()
-                                    .map(|p| (p.symbol_pin, p.logical_pin))
-                                    .collect(),
-                            );
-                        }
-                        facts.variants.insert(
-                            (component.id.clone(), component.revision.clone(), variant.id),
-                            fact,
-                        );
-                        for model in variant.models.into_iter().flatten() {
-                            self.require(Requirement::Model(model.model), limits)?;
-                        }
-                        for simulation in variant.simulation.into_iter().flatten() {
-                            self.require(Requirement::Asset(simulation.model), limits)?;
-                        }
-                    }
-                }
-                self.library = Some(facts);
-            }
-            EngineeringDocument::Schematic(schematic) => {
-                let mut facts = HashMap::new();
-                let mut uses = HashMap::new();
-                let mut ordered = Vec::new();
-                for instance in schematic.instances {
-                    let units: HashMap<_, _> = instance
-                        .units
-                        .into_iter()
-                        .map(|place| (place.id, (place.symbol, place.unit)))
-                        .collect();
-                    let parameters: Vec<_> = instance
-                        .parameters
-                        .into_iter()
-                        .flatten()
-                        .map(|p| (p.id, p.unit))
-                        .collect();
-                    self.charge(1 + units.len() + parameters.len(), limits)?;
-                    facts.insert(instance.id.clone(), instance.component.clone());
-                    ordered.push(instance.id.clone());
-                    uses.insert(
-                        instance.id,
-                        (
-                            units,
-                            ComponentUse {
-                                component: instance.component,
-                                units: vec![],
-                                pins: vec![],
-                                parameters,
-                            },
-                        ),
-                    );
-                }
-                for pin in schematic.points.into_iter().filter_map(|point| point.pin) {
-                    self.charge(1, limits)?;
-                    let (units, usage) =
-                        uses.get_mut(&pin.instance).expect("validated pin instance");
-                    usage.pins.push((
-                        units[&pin.placement].clone(),
-                        pin.symbol_pin,
-                        pin.logical_pin,
-                    ));
-                }
-                for instance in ordered {
-                    let (units, mut usage) = uses.remove(&instance).expect("collected instance");
-                    usage.units = units.into_values().collect();
-                    usage.units.sort_unstable();
-                    self.require(Requirement::Component(Box::new(usage)), limits)?;
-                }
-                self.schematic = Some(facts);
-            }
+            EngineeringDocument::Library(library) => self.library(library, limits)?,
+            EngineeringDocument::Schematic(schematic) => self.schematic(schematic, limits)?,
             EngineeringDocument::Assembly(assembly) => {
-                for instance in assembly.instances {
-                    if let Some(model) = instance.model {
-                        self.require(Requirement::Model(model), limits)?;
-                    }
-                    if let Some(schematic) = instance.schematic {
-                        self.require(
-                            Requirement::Schematic(
-                                schematic,
-                                instance.component.clone().map(Box::new),
-                            ),
-                            limits,
-                        )?;
-                    }
-                    if let Some(component) = instance.component {
-                        self.require(
-                            Requirement::Component(Box::new(ComponentUse {
-                                component,
-                                units: vec![],
-                                pins: vec![],
-                                parameters: vec![],
-                            })),
-                            limits,
-                        )?;
-                    }
-                }
+                self.assembly(assembly, limits, &HashMap::new())?
             }
             EngineeringDocument::AuthoredLibrary(library) => {
                 self.authored_library(library, limits)?
             }
             EngineeringDocument::AuthoredSchematic(schematic) => {
-                self.observe_domain(EngineeringDocument::Schematic(schematic.schematic), limits)?;
-                for memory in schematic.memory.into_iter().flatten() {
-                    if let Some(asset) = memory.asset {
-                        self.require(Requirement::Asset(asset), limits)?;
+                self.schematic(&schematic.schematic, limits)?;
+                for memory in schematic.memory.iter().flatten() {
+                    if let Some(asset) = &memory.asset {
+                        self.require(Requirement::Asset(asset.clone()), limits)?;
                     }
                 }
-                for input in schematic.initial_inputs.into_iter().flatten() {
+                for input in schematic.initial_inputs.iter().flatten() {
                     let component =
                         &self.schematic.as_ref().expect("collected instances")[&input.instance];
                     self.require(
-                        Requirement::Input(Box::new(component.clone()), input.pin),
+                        Requirement::Input(Box::new(component.clone()), input.pin.clone()),
                         limits,
                     )?;
                 }
-                for input in schematic.initial_controls.into_iter().flatten() {
+                for input in schematic.initial_controls.iter().flatten() {
                     let component =
                         &self.schematic.as_ref().expect("collected instances")[&input.instance];
                     self.require(
                         Requirement::Control(
                             Box::new(component.clone()),
-                            input.control,
+                            input.control.clone(),
                             super::authored::word_bits(&input.value)
                                 .expect("validated control value"),
                         ),
@@ -351,9 +272,164 @@ impl DocumentFacts {
         Ok(())
     }
 
+    fn library(&mut self, library: &super::Library, limits: &Limits) -> Result<()> {
+        let mut facts = LibraryFacts {
+            version: library.version.clone(),
+            variants: HashMap::new(),
+            board_contacts: HashMap::new(),
+            packages: HashMap::new(),
+            profiles: HashMap::new(),
+        };
+        for definition in library.dependencies.iter().flatten() {
+            self.require(Requirement::Library(definition.clone()), limits)?;
+        }
+        for symbol in &library.symbols {
+            if let Some(asset) = &symbol.artwork {
+                self.require(Requirement::Asset(asset.clone()), limits)?;
+            }
+        }
+        for footprint in &library.footprints {
+            if let Some(asset) = &footprint.artwork {
+                self.require(Requirement::Asset(asset.clone()), limits)?;
+            }
+        }
+        for component in &library.components {
+            for datasheet in component.datasheets.iter().flatten() {
+                self.require(Requirement::Asset(datasheet.clone()), limits)?;
+            }
+            for variant in &component.variants {
+                let parameters: HashMap<_, _> = component
+                    .parameters
+                    .iter()
+                    .flatten()
+                    .map(|p| (p.id.clone(), p.unit))
+                    .collect();
+                let mut fact = VariantFacts {
+                    parameters,
+                    ..VariantFacts::default()
+                };
+                self.charge(1 + fact.parameters.len() + variant.units.len(), limits)?;
+                for unit in &variant.units {
+                    self.charge(unit.pins.len(), limits)?;
+                    fact.units.insert(
+                        (unit.symbol.clone(), unit.unit.clone()),
+                        unit.pins
+                            .iter()
+                            .map(|p| (p.symbol_pin.clone(), p.logical_pin.clone()))
+                            .collect(),
+                    );
+                }
+                facts.variants.insert(
+                    (
+                        component.id.clone(),
+                        component.revision.clone(),
+                        variant.id.clone(),
+                    ),
+                    fact,
+                );
+                for model in variant.models.iter().flatten() {
+                    self.require(Requirement::Model(model.model.clone()), limits)?;
+                }
+                for simulation in variant.simulation.iter().flatten() {
+                    self.require(Requirement::Asset(simulation.model.clone()), limits)?;
+                }
+            }
+        }
+        self.library = Some(facts);
+        Ok(())
+    }
+
+    fn schematic(&mut self, schematic: &super::Schematic, limits: &Limits) -> Result<()> {
+        let mut facts = HashMap::new();
+        let mut uses = HashMap::new();
+        for instance in &schematic.instances {
+            let units: HashMap<_, _> = instance
+                .units
+                .iter()
+                .map(|place| (&place.id, (place.symbol.clone(), place.unit.clone())))
+                .collect();
+            let parameters: Vec<_> = instance
+                .parameters
+                .iter()
+                .flatten()
+                .map(|p| (p.id.clone(), p.unit))
+                .collect();
+            self.charge(1 + units.len() + parameters.len(), limits)?;
+            facts.insert(instance.id.clone(), instance.component.clone());
+            uses.insert(
+                &instance.id,
+                (
+                    units,
+                    ComponentUse {
+                        component: instance.component.clone(),
+                        units: vec![],
+                        pins: vec![],
+                        parameters,
+                    },
+                ),
+            );
+        }
+        for pin in schematic
+            .points
+            .iter()
+            .filter_map(|point| point.pin.as_ref())
+        {
+            self.charge(1, limits)?;
+            let (units, usage) = uses.get_mut(&pin.instance).expect("validated pin instance");
+            usage.pins.push((
+                units[&pin.placement].clone(),
+                pin.symbol_pin.clone(),
+                pin.logical_pin.clone(),
+            ));
+        }
+        for instance in &schematic.instances {
+            let (units, mut usage) = uses.remove(&instance.id).expect("collected instance");
+            usage.units = units.into_values().collect();
+            usage.units.sort_unstable();
+            self.require(Requirement::Component(Box::new(usage)), limits)?;
+        }
+        self.schematic = Some(facts);
+        Ok(())
+    }
+
+    fn assembly(
+        &mut self,
+        assembly: &super::Assembly,
+        limits: &Limits,
+        part_components: &HashMap<&super::Id, &ComponentReference>,
+    ) -> Result<()> {
+        for instance in &assembly.instances {
+            if let Some(model) = &instance.model {
+                self.require(Requirement::Model(model.clone()), limits)?;
+            }
+            let component = instance
+                .component
+                .as_ref()
+                .or_else(|| part_components.get(&instance.id).copied());
+            if let Some(schematic) = &instance.schematic {
+                self.require(
+                    Requirement::Schematic(schematic.clone(), component.cloned().map(Box::new)),
+                    limits,
+                )?;
+            }
+            if let Some(component) = component {
+                self.require(
+                    Requirement::Component(Box::new(ComponentUse {
+                        component: component.clone(),
+                        units: vec![],
+                        pins: vec![],
+                        parameters: vec![],
+                    })),
+                    limits,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn authored_library(
         &mut self,
-        mut authored: super::AuthoredLibrary,
+        authored: &super::AuthoredLibrary,
         limits: &Limits,
     ) -> Result<()> {
         let physical: HashSet<_> = authored
@@ -369,10 +445,10 @@ impl DocumentFacts {
             })
             .collect();
         let mut terminals = HashMap::new();
-        for component in &mut authored.library.components {
-            for variant in &mut component.variants {
+        for component in &authored.library.components {
+            for variant in &component.variants {
                 if physical.contains(&(&component.id, &component.revision, &variant.id))
-                    && let Some(package) = variant.package.take()
+                    && let Some(package) = variant.package.as_ref()
                 {
                     self.charge(package.terminals.len(), limits)?;
                     terminals.insert(
@@ -383,74 +459,74 @@ impl DocumentFacts {
                         ),
                         package
                             .terminals
-                            .into_iter()
-                            .map(|terminal| terminal.id)
+                            .iter()
+                            .map(|terminal| terminal.id.clone())
                             .collect(),
                     );
                 }
             }
         }
-        self.observe_domain(EngineeringDocument::Library(authored.library), limits)?;
+        self.library(&authored.library, limits)?;
         let mut library = self.library.take().expect("collected library");
-        for board in authored.boards.into_iter().flatten() {
+        for board in authored.boards.iter().flatten() {
             self.charge(1 + board.contacts.len(), limits)?;
             library.board_contacts.insert(
-                (board.id, board.revision),
+                (board.id.clone(), board.revision.clone()),
                 board
                     .contacts
-                    .into_iter()
-                    .map(|contact| contact.id)
+                    .iter()
+                    .map(|contact| contact.id.clone())
                     .collect(),
             );
-            if let Some(model) = board.model {
-                self.require(Requirement::Model(model), limits)?;
+            if let Some(model) = &board.model {
+                self.require(Requirement::Model(model.clone()), limits)?;
             }
-            if let Some(insertion) = board.insertion {
-                self.require(Requirement::Asset(insertion), limits)?;
+            if let Some(insertion) = &board.insertion {
+                self.require(Requirement::Asset(insertion.clone()), limits)?;
             }
         }
-        for package in authored.packages.into_iter().flatten() {
+        for package in authored.packages.iter().flatten() {
             self.charge(1, limits)?;
-            if let Some(model) = package.geometry {
-                self.require(Requirement::Model(model), limits)?;
+            if let Some(model) = &package.geometry {
+                self.require(Requirement::Model(model.clone()), limits)?;
             }
             library.packages.insert(
-                (package.id, package.revision),
+                (package.id.clone(), package.revision.clone()),
                 PackageFacts {
-                    component: package.component,
-                    component_revision: package.component_revision,
-                    variant: package.variant,
+                    component: package.component.clone(),
+                    component_revision: package.component_revision.clone(),
+                    variant: package.variant.clone(),
                 },
             );
         }
-        for profile in authored.mechanics.into_iter().flatten() {
+        for profile in authored.mechanics.iter().flatten() {
             self.charge(1 + profile.exits.len(), limits)?;
-            if let Some(model) = profile.geometry {
-                self.require(Requirement::Model(model), limits)?;
+            if let Some(model) = &profile.geometry {
+                self.require(Requirement::Model(model.clone()), limits)?;
             }
             library.profiles.insert(
-                (profile.id, profile.revision),
+                (profile.id.clone(), profile.revision.clone()),
                 ProfileFacts {
-                    package: profile.package,
-                    package_revision: profile.package_revision,
-                    geometry_revision: profile.geometry_revision,
+                    package: profile.package.clone(),
+                    package_revision: profile.package_revision.clone(),
+                    geometry_revision: profile.geometry_revision.clone(),
                     max_controls: profile.max_controls,
                     exits: profile
                         .exits
-                        .into_iter()
-                        .map(|item| item.terminal)
+                        .iter()
+                        .map(|item| item.terminal.clone())
                         .collect(),
                 },
             );
         }
         let ports: HashMap<_, _> = authored
             .ports
-            .into_iter()
+            .iter()
             .flatten()
             .map(|set| {
                 let inputs: HashSet<_> = set
                     .ports
-                    .into_iter()
+                    .iter()
                     .filter(|port| {
                         port.width == 1
                             && port.direction != super::SignalDirection::Output
@@ -461,21 +537,21 @@ impl DocumentFacts {
                                 )
                             )
                     })
-                    .map(|port| port.pin)
+                    .map(|port| port.pin.clone())
                     .collect();
-                ((set.component, set.revision), inputs)
+                ((set.component.clone(), set.revision.clone()), inputs)
             })
             .collect();
         let controls: HashMap<_, HashMap<_, _>> = authored
             .controls
-            .into_iter()
+            .iter()
             .flatten()
             .map(|set| {
                 (
-                    (set.component, set.revision),
+                    (set.component.clone(), set.revision.clone()),
                     set.controls
-                        .into_iter()
-                        .map(|item| (item.id, item.width))
+                        .iter()
+                        .map(|item| (item.id.clone(), item.width))
                         .collect(),
                 )
             })
@@ -501,12 +577,12 @@ impl DocumentFacts {
 
     fn authored_assembly(
         &mut self,
-        authored: super::AuthoredAssembly,
+        authored: &super::AuthoredAssembly,
         limits: &Limits,
     ) -> Result<()> {
         let mut by_board: HashMap<_, Vec<_>> = HashMap::new();
         let mut by_part = HashMap::new();
-        for mount in authored.mounts.into_iter().flatten() {
+        for mount in authored.mounts.iter().flatten() {
             self.charge(
                 mount.contacts.len() + mount.leads.as_ref().map_or(0, Vec::len),
                 limits,
@@ -516,57 +592,49 @@ impl DocumentFacts {
                 .or_default()
                 .extend(mount.contacts.iter().map(|binding| binding.contact.clone()));
             by_part.insert(
-                mount.instance,
+                mount.instance.clone(),
                 MountFacts {
                     terminals: mount
                         .contacts
-                        .into_iter()
-                        .map(|binding| binding.terminal)
+                        .iter()
+                        .map(|binding| binding.terminal.clone())
                         .collect(),
                     leads: mount
                         .leads
-                        .into_iter()
+                        .iter()
                         .flatten()
-                        .map(|lead| (lead.terminal, lead.control_points_mm.len()))
+                        .map(|lead| (lead.terminal.clone(), lead.control_points_mm.len()))
                         .collect(),
                 },
             );
         }
-        for jumper in authored.jumpers.into_iter().flatten() {
-            for endpoint in [jumper.start, jumper.end] {
+        for jumper in authored.jumpers.iter().flatten() {
+            for endpoint in [&jumper.start, &jumper.end] {
                 self.charge(1, limits)?;
                 by_board
-                    .entry(endpoint.board)
+                    .entry(endpoint.board.clone())
                     .or_default()
-                    .push(endpoint.contact);
+                    .push(endpoint.contact.clone());
             }
         }
-        for board in authored.boards.into_iter().flatten() {
+        for board in authored.boards.iter().flatten() {
             self.require(
                 Requirement::Board(Box::new(BoardUse {
                     contacts: by_board.remove(&board.instance).unwrap_or_default(),
-                    reference: board.board,
+                    reference: board.board.clone(),
                 })),
                 limits,
             )?;
         }
-        let parts = authored.parts.unwrap_or_default();
+        let parts = authored.parts.as_deref().unwrap_or_default();
         let part_components: HashMap<_, _> = parts
             .iter()
             .map(|part| (&part.instance, &part.component))
             .collect();
-        let mut assembly = authored.assembly;
-        for placement in &mut assembly.instances {
-            if placement.component.is_none()
-                && let Some(component) = part_components.get(&placement.id)
-            {
-                placement.component = Some((*component).clone());
-            }
-        }
-        self.observe_domain(EngineeringDocument::Assembly(assembly), limits)?;
+        self.assembly(&authored.assembly, limits, &part_components)?;
         for part in parts {
             let mount = by_part.remove(&part.instance).map(Box::new);
-            self.require(Requirement::Physical(Box::new(part), mount), limits)?;
+            self.require(Requirement::Physical(Box::new(part.clone()), mount), limits)?;
         }
         Ok(())
     }

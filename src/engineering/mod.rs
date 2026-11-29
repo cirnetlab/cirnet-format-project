@@ -15,7 +15,7 @@ pub use authored::*;
 pub use library::*;
 #[cfg(feature = "native")]
 pub(crate) use native::{ProposedBytes, validate_candidate};
-pub use project::EngineeringIndex;
+pub use project::{CheckedEngineeringBytes, EngineeringIndex};
 pub use schematic::*;
 pub use shared::{Id, Properties};
 

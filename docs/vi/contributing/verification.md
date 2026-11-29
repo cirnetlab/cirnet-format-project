@@ -5,6 +5,13 @@ nguồn, đích và toolchain, lệnh chính xác, log và SHA-256 của artifac
 sẻ. Dùng `PASS`, `FAIL`, `NOT_RUN` và `BLOCKED` cho kết quả quan sát hoặc
 khoảng trống kiểm chứng.
 
+Với bộ tiêu thụ liên kho, `CheckedEngineeringBytes` tính SHA-256 trên
+lát byte bất biến. `EngineeringIndex::observe_decoded` kiểm chứng envelope,
+đồng thời dùng một lần giải mã để trả dữ liệu đã định kiểu và thu thập dữ
+kiện cho chỉ mục. Kiểm chứng chỉ mục với manifest và revision tài nguyên
+được chọn trước khi dùng các dữ kiện này. Token digest chỉ xác nhận danh
+tính byte.
+
 ## Kiểm tra ứng viên hiện tại
 
 ```sh
@@ -106,4 +113,4 @@ so sánh benchmark và digest artifact.
 ghi kết quả schema 1.1, dữ liệu tương thích và phép đo xác thực tăng dần.
 
 <!-- source: docs/en/contributing/verification.md -->
-<!-- source-sha256: 1b7f8a913b34aae82ed3090838cc851ce37e135ed2c157dc1760d8e6c01cbf67 -->
+<!-- source-sha256: f4abaab977ff540d150dd673c7924a1967df62bec4354ebc97208699a691ebef -->

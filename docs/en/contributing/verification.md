@@ -5,6 +5,13 @@ artifact, target and toolchain, exact commands, logs and SHA-256 for any
 shared artifacts. Use `PASS`, `FAIL`, `NOT_RUN` and `BLOCKED` for observed
 outcomes or qualification gaps.
 
+For cross-repository consumers, `CheckedEngineeringBytes` computes SHA-256
+over an immutable slice. `EngineeringIndex::observe_decoded` verifies the
+envelope and returns the typed data from the same decode that collected the
+index facts. Validate the index against the selected manifest and resource
+revisions before relying on those facts. The digest token proves byte
+identity only.
+
 ## Current candidate checks
 
 ```sh
