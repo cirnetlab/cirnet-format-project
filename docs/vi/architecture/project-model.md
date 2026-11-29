@@ -9,7 +9,8 @@ cần cho thao tác hiện tại.
 | `.cirproj` | UTF-8 JSON | Manifest dự án kỹ thuật |
 | `.cirsch` | Envelope UTF-8 JSON | Sơ đồ mạch |
 | `.cirpcb` | Envelope UTF-8 JSON | PCB |
-| `.cir3d` | Envelope UTF-8 JSON và tham chiếu mô hình | Lắp ráp 3D |
+| `.cir3d` | Envelope UTF-8 JSON và tham chiếu mô hình | Bố trí lắp ráp 3D |
+| `.circad` | ZIP32, JSON UTF-8 nguyên byte và payload nhị phân nguyên bản | Thiết kế CAD có thẩm quyền theo Manifest 1.1 |
 | `.cirlib` | Envelope UTF-8 JSON và tham chiếu tài nguyên | Thư viện kỹ thuật |
 | `.cirpkg` | ZIP32, JSON và tài nguyên nguyên bản | Gói dự án có thể trao đổi |
 
@@ -46,8 +47,13 @@ và chuyển nguyên byte tài liệu chưa được hỗ trợ khi thao tác ch
 toàn dữ liệu. Định danh trong sổ đăng ký và dữ liệu chưa hiểu vẫn được giữ
 khi không thể chỉnh sửa.
 
-Xem [đặc tả 1.0](../../../spec/1.0/README.md) để biết giới hạn về trường,
-giá trị số, quan hệ và đường dẫn.
+Với container CAD đã đăng ký, chọn codec của bên sở hữu theo phiên bản
+container, định dạng và phiên bản schema chuyên ngành. Kiểm tra container
+CAD và xác minh nội dung bắt buộc xác lập thông tin cấu trúc. Bên sở hữu
+xác thực ngữ nghĩa và khả năng ghi riêng. Xem
+[profile 1.1](../../../spec/1.1/README.md) và
+[đặc tả 1.0](../../../spec/1.0/README.md) để biết giới hạn về trường, giá trị
+số, quan hệ và đường dẫn.
 
 <!-- source: docs/en/architecture/project-model.md -->
-<!-- source-sha256: 1e22c116338e3b83c481492cf701c3a603a70710b870eba23d57c903c8466b6f -->
+<!-- source-sha256: 763ee3bf8da9532d0856f2d8027df6397c83f979fa4f50db414dce21ae7709d8 -->

@@ -1,6 +1,10 @@
 //! Portable CIRNET LAB manifests, document envelopes, resource graphs and packages.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "package")]
+mod archive;
+#[cfg(feature = "package")]
+pub mod cad;
 pub mod document;
 mod error;
 mod integrity;
@@ -23,8 +27,8 @@ pub use error::{Error, Result};
 pub use integrity::{Digest, hash_reader};
 pub use limits::Limits;
 pub use manifest::{
-    AssetEntry, DocumentEntry, Extensions, ExternalLibrary, FORMAT_VERSION, MANIFEST_FORMAT,
-    MANIFEST_FORMAT_VERSION, Manifest, decode_manifest,
+    AssetEntry, CAD_MANIFEST_FORMAT_VERSION, DocumentEntry, Extensions, ExternalLibrary,
+    FORMAT_VERSION, MANIFEST_FORMAT, MANIFEST_FORMAT_VERSION, Manifest, decode_manifest,
 };
 pub use migration::{Migration, detect_version, import_legacy_circuit, migrate_json};
 pub use resource::{

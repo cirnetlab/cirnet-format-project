@@ -3,6 +3,11 @@
 Gói di động dùng [profile ZIP32 1.0](../../../spec/1.0/README.md#portable-zip),
 chứa manifest dự án, tài nguyên cục bộ đã đăng ký và một bảng kiểm kê
 SHA-256. Tài nguyên kỹ thuật giữ cách mã hóa nguyên bản.
+[Profile 1.1](../../../spec/1.1/README.md) còn mang container CAD đã đăng
+ký dưới dạng thành viên ZIP dùng phương thức Stored. Bước xác minh kiểm
+tra bảng kiểm kê ngoài, rồi áp dụng độc lập các giới hạn cho kho CAD trong
+và nội dung bắt buộc. Kiểm tra metadata để ở trạng thái chờ xác minh tài
+nguyên. Tài nguyên `.circad` cũ tuân theo quy tắc chuyển tài nguyên native.
 
 | Thao tác | Kết quả |
 | --- | --- |
@@ -61,4 +66,4 @@ quả công bố hoặc lỗi từ chối kèm đích còn giữ lại. Dựa v�
 báo trước khi quyết định thử lại.
 
 <!-- source: docs/en/architecture/package-security.md -->
-<!-- source-sha256: 9710648635fc2c34697e4035fc89b4f6d6744b748ad7decda5ec3d3429a7d285 -->
+<!-- source-sha256: 40e7e34d50cfeddc4ae44f281ee7f54c082c2182024338b6ded86ba53e578bcd -->

@@ -15,6 +15,10 @@ use std::collections::{BTreeMap, HashSet};
 
 pub const MANIFEST_FORMAT: &str = "cirnet.project";
 pub const MANIFEST_FORMAT_VERSION: &str = "1.0";
+/// Opt-in manifest profile for registered binary CAD representations.
+pub const CAD_MANIFEST_FORMAT_VERSION: &str = "1.1";
+const CAD_REPRESENTATION_KEY: &str = "cirnet.representation";
+const CAD_REPRESENTATION: &str = "cad-container";
 /// Compatibility alias for the Project Format 1.0 manifest version.
 pub const FORMAT_VERSION: &str = MANIFEST_FORMAT_VERSION;
 
@@ -78,6 +82,28 @@ pub struct ExternalLibrary {
     pub required: bool,
 }
 
+impl DocumentEntry {
+    /// Mark an existing CAD entry for binary container storage under Profile 1.1.
+    /// Set the entry's kind, path and schema version before validation.
+    pub fn declare_cad_container(&mut self) {
+        self.extensions
+            .insert(CAD_REPRESENTATION_KEY.into(), CAD_REPRESENTATION.into());
+    }
+
+    /// Match the CAD registration descriptor. Use [Manifest::is_cad_document]
+    /// to check that the containing project selects its binary representation.
+    pub fn is_cad_container(&self) -> bool {
+        self.kind == "cad" && self.path.extension() == Some("circad") && self.has_cad_marker()
+    }
+
+    fn has_cad_marker(&self) -> bool {
+        self.extensions
+            .get(CAD_REPRESENTATION_KEY)
+            .and_then(Value::as_str)
+            == Some(CAD_REPRESENTATION)
+    }
+}
+
 impl Manifest {
     /// Create an empty project manifest with a caller-assigned stable ID.
     ///
@@ -102,6 +128,21 @@ impl Manifest {
             libraries: vec![],
             links: vec![],
             extensions: Extensions::new(),
+        }
+    }
+
+    /// Test the active representation in this project profile. Profile 1.0
+    /// interprets extension metadata as opaque and keeps the JSON document path.
+    pub fn is_cad_document(&self, entry: &DocumentEntry) -> bool {
+        self.format_version == CAD_MANIFEST_FORMAT_VERSION && entry.is_cad_container()
+    }
+
+    #[cfg(feature = "package")]
+    pub(crate) fn document_byte_limit(&self, entry: &DocumentEntry, limits: &Limits) -> u64 {
+        if self.is_cad_document(entry) {
+            limits.max_archive_bytes.min(limits.max_asset_bytes)
+        } else {
+            limits.max_json_bytes
         }
     }
 
@@ -146,6 +187,14 @@ impl Manifest {
                 check_text(title, "document title", 256)?;
             }
             check_extensions(&doc.extensions)?;
+            if self.format_version == CAD_MANIFEST_FORMAT_VERSION
+                && doc.has_cad_marker()
+                && !doc.is_cad_container()
+            {
+                return Err(Error::Validation(
+                    "CAD container registration requires a Profile 1.1 cad document with a .circad path".into(),
+                ));
+            }
             if let Some(ext) = document_extension(&doc.kind)
                 && doc.path.extension() != Some(ext)
             {
@@ -203,7 +252,11 @@ impl Manifest {
             &self.format,
             MANIFEST_FORMAT,
             &self.format_version,
-            MANIFEST_FORMAT_VERSION,
+            if self.format_version == CAD_MANIFEST_FORMAT_VERSION {
+                CAD_MANIFEST_FORMAT_VERSION
+            } else {
+                MANIFEST_FORMAT_VERSION
+            },
         )?;
         check_token(&self.project_id, "project ID")?;
         check_text(&self.name, "project name", 256)?;

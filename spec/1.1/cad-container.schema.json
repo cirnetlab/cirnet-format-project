@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cirnet:cad-container:1.0:metadata",
+  "type": "object",
+  "required": ["format", "format_version", "schema", "document_sha256", "required_blobs"],
+  "properties": {
+    "format": { "const": "cirnet.cad-container" },
+    "format_version": { "const": "1.0" },
+    "schema": {
+      "type": "object",
+      "required": ["format", "version"],
+      "properties": {
+        "format": { "$ref": "#/$defs/identifier" },
+        "version": { "$ref": "#/$defs/identifier" }
+      }
+    },
+    "document_sha256": { "$ref": "#/$defs/digest" },
+    "required_blobs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/blob" }
+    }
+  },
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[!-~]{1,128}$" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "blob": {
+      "type": "object",
+      "required": ["sha256", "encoding", "bytes"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/digest" },
+        "encoding": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,30}$" },
+        "bytes": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+      }
+    }
+  }
+}

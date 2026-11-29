@@ -5,11 +5,16 @@ use super::{
     revision::{verify_expected, verify_expected_excluding, verify_revision},
 };
 use crate::storage::{
-    Project, ensure_manifest_path, no_link_metadata, read_bounded, read_file, resolve, write_lock,
+    Project, ensure_manifest_path, no_link_metadata, open_regular, read_bounded, read_file,
+    resolve, write_lock,
 };
 use crate::{
-    Digest, DocumentEntry, Error, Manifest, Resource, Result, decode_document, error::io,
-    integrity::transfer, validate_document_transition,
+    Digest, DocumentEntry, Error, Manifest, Resource, Result, decode_document,
+    document::{CadReadSeek, require_supported_cad, verify_registered_cad},
+    error::io,
+    hash_reader,
+    integrity::transfer,
+    validate_document_transition,
 };
 use std::{
     collections::HashSet,
@@ -84,6 +89,48 @@ fn in_place<R: Read>(
     let write = changes.writes.pop().expect("in-place write selected");
     let before = &changes.expected[&entry.id];
     let destination = resolve(project.root(), &entry.path, false)?;
+    if project.manifest().is_cad_document(entry) {
+        let mut previous = project.open_cad_document(&entry.id)?;
+        let (_, observed) = hash_reader(
+            &mut previous,
+            project
+                .manifest()
+                .document_byte_limit(entry, project.limits()),
+        )?;
+        verify_revision(observed, before, &entry.id)?;
+        verify_expected(project, &changes.expected, Some(&entry.id))?;
+        let parent = destination.parent().expect("project resource has parent");
+        let mut stage = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| io(entry.path.as_str(), error))?;
+        let limit = project
+            .manifest()
+            .document_byte_limit(entry, project.limits())
+            .min(project.limits().max_total_bytes);
+        let (_, digest) = transfer(write.reader, stage.as_file_mut(), limit, &entry.id)?;
+        if &digest == before {
+            verify_expected(project, &changes.expected, None)?;
+            project.check_revision()?;
+            return Ok(replacement_outcome(project, entry, digest, false, Ok(())));
+        }
+        registry.validate_cad_change(
+            entry,
+            stage.as_file_mut(),
+            Some((entry, &mut previous)),
+            false,
+            project.limits(),
+        )?;
+        stage
+            .as_file()
+            .sync_all()
+            .map_err(|error| io(entry.path.as_str(), error))?;
+        drop(previous);
+        verify_expected(project, &changes.expected, None)?;
+        project.check_revision()?;
+        let completion = crate::storage::replace_temp(stage, &destination)?;
+        return Ok(replacement_outcome(
+            project, entry, digest, true, completion,
+        ));
+    }
     let previous = read_file(project.root(), &entry.path, project.limits().max_json_bytes)?;
     verify_revision(Digest::of(&previous), before, &entry.id)?;
     verify_expected(project, &changes.expected, Some(&entry.id))?;
@@ -119,6 +166,18 @@ fn in_place<R: Read>(
         project.check_revision()?;
         crate::storage::replace_temp(staging, &destination)?
     };
+    Ok(replacement_outcome(
+        project, entry, digest, published, completion,
+    ))
+}
+
+fn replacement_outcome(
+    project: &Project,
+    entry: &DocumentEntry,
+    digest: Digest,
+    published: bool,
+    completion: Result<()>,
+) -> Publication {
     let resources = if published {
         vec![ResourceChange {
             id: entry.id.clone(),
@@ -128,7 +187,7 @@ fn in_place<R: Read>(
     } else {
         vec![]
     };
-    Ok(Publication {
+    Publication {
         manifest: None,
         outcome: TransactionOutcome::new(
             project.revision().clone(),
@@ -137,7 +196,7 @@ fn in_place<R: Read>(
             completion.err(),
             false,
         ),
-    })
+    }
 }
 
 fn manifest_change<R: Read>(
@@ -171,6 +230,19 @@ fn manifest_change<R: Read>(
         .map(|write| write.id.as_str())
         .collect::<HashSet<_>>();
     verify_expected_excluding(project, &expected, |id| authored.contains(id))?;
+    for (&id, &resource) in &proposed {
+        if previous
+            .get(id)
+            .is_some_and(|&old| planner::cad_promotion(old, resource, &next))
+            && let Resource::Document(entry) = resource
+        {
+            let mut file = open_regular(project.root(), &entry.path)?;
+            let (_, revision) =
+                hash_reader(&mut file, next.document_byte_limit(entry, project.limits()))?;
+            verify_revision(revision, &expected[id], id)?;
+            require_supported_cad(entry, file, project.limits())?;
+        }
+    }
 
     let stage = recovery::begin(project.root())?;
     let result = (|| {
@@ -178,12 +250,15 @@ fn manifest_change<R: Read>(
         let mut total = 0;
         for write in writes {
             let resource = proposed[write.id.as_str()];
-            let old_document = match (write.mode, previous.get(write.id.as_str())) {
-                (WriteMode::Replace | WriteMode::Migrate, Some(Resource::Document(old))) => {
+            let previous_resource = previous.get(write.id.as_str()).copied();
+            let old_document = match (write.mode, previous_resource) {
+                (WriteMode::Replace | WriteMode::Migrate, Some(Resource::Document(old)))
+                    if !project.manifest().is_cad_document(old) =>
+                {
                     let bytes =
                         read_file(project.root(), &old.path, project.limits().max_json_bytes)?;
                     verify_revision(Digest::of(&bytes), &expected[&write.id], &old.id)?;
-                    Some((*old, bytes))
+                    Some((old, bytes))
                 }
                 _ => None,
             };
@@ -193,6 +268,7 @@ fn manifest_change<R: Read>(
                 &file,
                 write.reader,
                 resource,
+                &next,
                 project.limits().max_total_bytes - total,
             )?;
             total += size;
@@ -204,20 +280,51 @@ fn manifest_change<R: Read>(
                     )));
                 }
                 if let Resource::Document(entry) = resource {
-                    decode_document(
-                        entry,
-                        &read_staged(&file, project.limits().max_json_bytes)?,
-                        project.limits(),
-                    )?;
+                    if next.is_cad_document(entry) {
+                        verify_registered_cad(entry, staged_file(&file)?, project.limits())?;
+                    } else {
+                        decode_document(
+                            entry,
+                            &read_staged(&file, project.limits().max_json_bytes)?,
+                            project.limits(),
+                        )?;
+                    }
                 }
             } else if let Resource::Document(entry) = resource {
-                let current = read_staged(&file, project.limits().max_json_bytes)?;
-                let previous = old_document
-                    .as_ref()
-                    .map(|(old, bytes)| (*old, bytes.as_slice()));
-                validate_document(
-                    project, entry, &current, previous, write.mode, registry, validate,
-                )?;
+                if next.is_cad_document(entry) {
+                    let mut current = staged_file(&file)?;
+                    let mut previous = match previous_resource {
+                        Some(Resource::Document(old)) => {
+                            let mut input = project.open_cad_document(&old.id)?;
+                            let (_, digest) = hash_reader(
+                                &mut input,
+                                project
+                                    .manifest()
+                                    .document_byte_limit(old, project.limits()),
+                            )?;
+                            verify_revision(digest, &expected[&write.id], &old.id)?;
+                            Some((old, input))
+                        }
+                        _ => None,
+                    };
+                    registry.validate_cad_change(
+                        entry,
+                        &mut current,
+                        previous
+                            .as_mut()
+                            .map(|(old, input)| (*old, input as &mut dyn CadReadSeek)),
+                        write.mode == WriteMode::Migrate,
+                        project.limits(),
+                    )?;
+                } else {
+                    let current = read_staged(&file, project.limits().max_json_bytes)?;
+                    let previous = old_document
+                        .as_ref()
+                        .map(|(old, bytes)| (*old, bytes.as_slice()));
+                    validate_document(
+                        project, entry, &current, previous, write.mode, registry, validate,
+                    )?;
+                }
             }
             metadata.push(ResourceChange {
                 id: write.id,
@@ -301,10 +408,11 @@ fn stage_resource(
     path: &Path,
     input: impl Read,
     resource: Resource<'_>,
+    manifest: &Manifest,
     remaining: u64,
 ) -> Result<(Digest, u64)> {
     let limit = match resource {
-        Resource::Document(_) => project.limits().max_json_bytes,
+        Resource::Document(entry) => manifest.document_byte_limit(entry, project.limits()),
         _ => project.limits().max_asset_bytes,
     };
     let mut file = recovery::create_file(path)?;
@@ -314,9 +422,12 @@ fn stage_resource(
     Ok((digest, count))
 }
 
+fn staged_file(file: &Path) -> Result<fs::File> {
+    fs::File::open(file).map_err(|error| io(file.display().to_string(), error))
+}
+
 fn read_staged(file: &Path, limit: u64) -> Result<Vec<u8>> {
-    let input = fs::File::open(file).map_err(|error| io(file.display().to_string(), error))?;
-    read_bounded(input, limit, "staged document")
+    read_bounded(staged_file(file)?, limit, "staged document")
 }
 
 fn validate_document(

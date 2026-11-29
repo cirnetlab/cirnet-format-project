@@ -62,6 +62,11 @@ impl<'a> DocumentInspection<'a> {
 pub struct CodecRegistry {
     registrations: HashMap<CodecKey, CodecRegistration>,
     migrations: HashMap<CodecKey, HashMap<CodecKey, MigrationValidator>>,
+    #[cfg(feature = "package")]
+    pub(super) cad_registrations: HashMap<super::CadCodecKey, super::CadCodecRegistration>,
+    #[cfg(feature = "package")]
+    pub(super) cad_migrations:
+        HashMap<(super::CadCodecKey, super::CadCodecKey), super::CadMigrationValidator>,
 }
 
 impl CodecRegistry {

@@ -31,6 +31,8 @@ use std::{
 
 pub const PACKAGE_FORMAT: &str = "cirnet.package";
 pub const PACKAGE_VERSION: &str = "1.0";
+/// Package profile for an explicitly selected CAD-enabled project manifest.
+pub const CAD_PACKAGE_VERSION: &str = "1.1";
 pub const MANIFEST_ENTRY: &str = "project.cirproj";
 pub const INVENTORY_ENTRY: &str = "integrity.json";
 
@@ -52,6 +54,15 @@ pub trait PackageSource {
         Self: 'a;
 
     fn open(&self, path: &ProjectPath) -> Result<Self::Reader<'_>>;
+
+    /// Open a stable seekable source for a registered nested CAD container.
+    /// The default keeps existing Profile 1.0 sources compatible.
+    fn open_cad(&self, path: &ProjectPath) -> Result<Box<dyn crate::document::CadReadSeek + '_>> {
+        Err(Error::Unsupported {
+            domain: "seekable CAD package source",
+            version: path.to_string(),
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,9 +259,24 @@ fn archive_error(error: zip::result::ZipError) -> Error {
     Error::Package(error.to_string())
 }
 
-fn limit_for(path: &ProjectPath, document: bool, limits: &Limits) -> u64 {
-    if document || matches!(path.as_str(), MANIFEST_ENTRY | INVENTORY_ENTRY) {
+fn package_version(manifest: &Manifest) -> &'static str {
+    if manifest.format_version == crate::CAD_MANIFEST_FORMAT_VERSION {
+        CAD_PACKAGE_VERSION
+    } else {
+        PACKAGE_VERSION
+    }
+}
+
+fn limit_for(
+    manifest: &Manifest,
+    path: &ProjectPath,
+    document: Option<&crate::DocumentEntry>,
+    limits: &Limits,
+) -> u64 {
+    if matches!(path.as_str(), MANIFEST_ENTRY | INVENTORY_ENTRY) {
         limits.max_json_bytes
+    } else if let Some(entry) = document {
+        manifest.document_byte_limit(entry, limits)
     } else {
         limits.max_asset_bytes
     }

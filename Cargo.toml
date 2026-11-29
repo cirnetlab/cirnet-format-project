@@ -26,3 +26,8 @@ tempfile = "3.27"
 name = "workloads"
 harness = false
 required-features = ["native"]
+
+[[bench]]
+name = "cad_workloads"
+harness = false
+required-features = ["native"]

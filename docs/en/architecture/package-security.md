@@ -3,6 +3,11 @@
 A portable package uses the [1.0 ZIP32 profile](../../../spec/1.0/README.md#portable-zip)
 and contains the project manifest, registered local resources and one SHA-256
 inventory. Native engineering assets remain in their original encodings.
+[Profile 1.1](../../../spec/1.1/README.md) also carries registered CAD
+containers as Stored ZIP members. Verify checks the outer inventory and
+independently enforces the inner CAD archive and required-content limits.
+Inspection leaves resource verification pending. A legacy `.circad` asset
+retains the ordinary native-asset transport rules.
 
 | Operation | Result |
 | --- | --- |

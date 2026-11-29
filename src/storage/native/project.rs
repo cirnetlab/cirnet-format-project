@@ -5,8 +5,9 @@ use super::{
     verify_file, write_lock,
 };
 use crate::{
-    CodecRegistry, Digest, Error, Limits, Manifest, ProjectPath, Resource, Result, decode_document,
-    decode_manifest,
+    CodecRegistry, Digest, DocumentCapabilities, Error, Limits, Manifest, ProjectPath, Resource,
+    Result, decode_document, decode_manifest,
+    document::verify_registered_cad,
     error::{check_limit, io},
     hash_reader,
     transaction::{
@@ -17,7 +18,7 @@ use crate::{
 use std::{
     collections::{BTreeMap, HashMap},
     fs::File,
-    io::Read,
+    io::{Cursor, Read},
     path::{Path, PathBuf},
 };
 /// An independently opened manifest snapshot, with an optimistic revision token.
@@ -157,16 +158,95 @@ impl Project {
 
     /// Read a bounded, validated document. Use decode_document to inspect its capability.
     pub fn read_document(&self, id: &str) -> Result<Snapshot> {
-        self.read_document_bounded(self.document(id)?, self.limits.max_json_bytes)
+        let entry = self.document(id)?;
+        self.read_document_bounded(
+            entry,
+            self.manifest.document_byte_limit(entry, &self.limits),
+        )
+    }
+
+    /// Open a registered CAD container as a bounded seekable source. Use inspection
+    /// or validation before adopting authoritative CAD content.
+    pub fn open_cad_document(&self, id: &str) -> Result<File> {
+        let entry = self.document(id)?;
+        if !self.manifest.is_cad_document(entry) {
+            return Err(Error::Validation(format!(
+                "{id} is not a registered CAD container"
+            )));
+        }
+        let file = open_regular(&self.root, &entry.path)?;
+        let size = file.metadata().map_err(|error| io(id, error))?.len();
+        check_limit(
+            "CAD container bytes",
+            size,
+            self.manifest.document_byte_limit(entry, &self.limits),
+        )?;
+        Ok(file)
+    }
+
+    /// Verify the registered container's required content and report codec support.
+    pub fn inspect_cad_document(
+        &self,
+        id: &str,
+        registry: &CodecRegistry,
+    ) -> Result<DocumentCapabilities> {
+        registry.inspect_cad(
+            self.document(id)?,
+            &mut self.open_cad_document(id)?,
+            &self.limits,
+        )
+    }
+
+    /// Inspect the exact CAD resource captured by a read set. Cooperating writers
+    /// cannot change the archive between revision verification and inspection.
+    pub fn inspect_cad_document_with_read_set(
+        &self,
+        id: &str,
+        registry: &CodecRegistry,
+        set: &ValidatedReadSet,
+    ) -> Result<DocumentCapabilities> {
+        let expected = set
+            .resource_revision(id)
+            .ok_or_else(|| Error::Missing(id.into()))?;
+        transaction::revision::verify_revision(
+            self.revision.clone(),
+            &set.manifest,
+            "manifest revision",
+        )?;
+        let _lock = write_lock(&self.root)?;
+        self.ensure_no_pending()?;
+        self.check_revision()?;
+        let entry = self.document(id)?;
+        let mut file = self.open_cad_document(id)?;
+        let (_, observed) = hash_reader(
+            &mut file,
+            self.manifest.document_byte_limit(entry, &self.limits),
+        )?;
+        transaction::revision::verify_revision(observed, expected, id)?;
+        transaction::revision::verify_expected(self, &set.expected, Some(id))?;
+        registry.inspect_cad(entry, &mut file, &self.limits)
+    }
+
+    /// Verify the registered container and run its explicitly selected owner validator.
+    pub fn validate_cad_document(&self, id: &str, registry: &CodecRegistry) -> Result<()> {
+        registry.validate_cad_domain(
+            self.document(id)?,
+            &mut self.open_cad_document(id)?,
+            &self.limits,
+        )
     }
 
     fn read_document_bounded(&self, entry: &crate::DocumentEntry, limit: u64) -> Result<Snapshot> {
         let bytes = read_file(
             &self.root,
             &entry.path,
-            limit.min(self.limits.max_json_bytes),
+            limit.min(self.manifest.document_byte_limit(entry, &self.limits)),
         )?;
-        decode_document(entry, &bytes, &self.limits)?;
+        if self.manifest.is_cad_document(entry) {
+            verify_registered_cad(entry, Cursor::new(&bytes), &self.limits)?;
+        } else {
+            decode_document(entry, &bytes, &self.limits)?;
+        }
         Ok(Snapshot {
             revision: Digest::of(&bytes),
             bytes,
@@ -460,7 +540,7 @@ impl Project {
             ))
         })?;
         let limit = match resource {
-            Resource::Document(_) => self.limits.max_json_bytes,
+            Resource::Document(entry) => self.manifest.document_byte_limit(entry, &self.limits),
             _ => self.limits.max_asset_bytes,
         };
         hash_reader(open_regular(&self.root, path)?, limit.min(remaining))
@@ -521,8 +601,12 @@ impl Project {
     }
 
     fn read_entry(&self, entry: &crate::DocumentEntry) -> Result<()> {
-        let bytes = read_file(&self.root, &entry.path, self.limits.max_json_bytes)?;
-        decode_document(entry, &bytes, &self.limits)?;
+        if self.manifest.is_cad_document(entry) {
+            verify_registered_cad(entry, self.open_cad_document(&entry.id)?, &self.limits)?;
+        } else {
+            let bytes = read_file(&self.root, &entry.path, self.limits.max_json_bytes)?;
+            decode_document(entry, &bytes, &self.limits)?;
+        }
         Ok(())
     }
 }

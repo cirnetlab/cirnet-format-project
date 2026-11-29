@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cirnet:project-format:1.1:integrity",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "cirnet.package"
+    },
+    "format_version": {
+      "const": "1.1"
+    },
+    "algorithm": {
+      "const": "sha256"
+    },
+    "entries": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "urn:cirnet:project-format:1.0:integrity#/$defs/path"
+      },
+      "required": [
+        "project.cirproj"
+      ],
+      "not": {
+        "required": [
+          "integrity.json"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "urn:cirnet:project-format:1.0:integrity#/$defs/item"
+      }
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "algorithm",
+    "entries"
+  ],
+  "additionalProperties": false
+}

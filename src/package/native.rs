@@ -33,6 +33,10 @@ impl PackageSource for NativeSource<'_> {
     fn open(&self, path: &ProjectPath) -> Result<File> {
         open_regular(self.0, path)
     }
+
+    fn open_cad(&self, path: &ProjectPath) -> Result<Box<dyn crate::document::CadReadSeek + '_>> {
+        Ok(Box::new(self.open(path)?))
+    }
 }
 
 /// Write a deterministic ZIP to an empty seekable sink under the project's writer lock.

@@ -1,9 +1,10 @@
 use super::{
     Compression, INVENTORY_ENTRY, Inventory, Item, MANIFEST_ENTRY, Operation, PACKAGE_FORMAT,
-    PACKAGE_VERSION, PackageSource, archive_error, limit_for, members, read_bounded,
+    PackageSource, archive_error, limit_for, members, package_version, read_bounded,
 };
 use crate::{
     Error, Limits, Manifest, Result, decode_document,
+    document::verify_registered_cad_with,
     error::{check_limit, io},
     integrity::transfer_with,
     json,
@@ -53,7 +54,7 @@ pub(super) fn export_into_empty<W: Write + Seek>(
     let mut archive = ZipWriter::new(sink);
     let mut inventory = Inventory {
         format: PACKAGE_FORMAT.into(),
-        format_version: PACKAGE_VERSION.into(),
+        format_version: package_version(manifest).into(),
         algorithm: "sha256".into(),
         entries: Default::default(),
     };
@@ -68,10 +69,11 @@ pub(super) fn export_into_empty<W: Write + Seek>(
         operation.check(Some(resource.as_str()), 0)?;
         let is_manifest = resource.as_str() == MANIFEST_ENTRY;
         // The profile deliberately uses single-disk ZIP32.
-        let limit = limit_for(&resource, document.is_some(), limits)
+        let limit = limit_for(manifest, &resource, document, limits)
             .min(limits.max_total_bytes.saturating_sub(total))
             .min(u64::from(u32::MAX) - 1);
-        let options = if (document.is_some() || is_manifest)
+        let cad = document.filter(|entry| manifest.is_cad_document(entry));
+        let options = if (document.is_some() && cad.is_none() || is_manifest)
             && matches!(compression, Compression::Deflate)
             && limits.max_compression_ratio >= 1100
         {
@@ -82,10 +84,19 @@ pub(super) fn export_into_empty<W: Write + Seek>(
         archive
             .start_file(resource.as_str(), options)
             .map_err(archive_error)?;
-        let (document_bytes, mut bytes, mut stream);
+        let (document_bytes, mut bytes, mut stream, mut cad_stream);
         let reader: &mut dyn std::io::Read = if is_manifest {
             bytes = manifest_bytes.as_slice();
             &mut bytes
+        } else if let Some(entry) = cad {
+            cad_stream = source.open_cad(&resource)?;
+            verify_registered_cad_with(entry, &mut cad_stream, limits, || {
+                operation.check(None, 0)
+            })?;
+            cad_stream
+                .seek(SeekFrom::Start(0))
+                .map_err(|error| io(resource.as_str(), error))?;
+            &mut cad_stream
         } else {
             stream = source.open(&resource)?;
             if let Some(entry) = document {

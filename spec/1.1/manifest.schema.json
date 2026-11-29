@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cirnet:project-format:1.1:manifest",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "cirnet.project"
+    },
+    "format_version": {
+      "const": "1.1"
+    },
+    "project_id": {
+      "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/token"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "domains": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/token"
+      },
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/document"
+          },
+          {
+            "if": {
+              "required": [
+                "extensions"
+              ],
+              "properties": {
+                "extensions": {
+                  "required": [
+                    "cirnet.representation"
+                  ],
+                  "properties": {
+                    "cirnet.representation": {
+                      "const": "cad-container"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "then": {
+              "properties": {
+                "kind": {
+                  "const": "cad"
+                },
+                "path": {
+                  "pattern": "\\.circad$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          }
+        ]
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/asset"
+      }
+    },
+    "libraries": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/library"
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/link"
+      }
+    },
+    "extensions": {
+      "$ref": "urn:cirnet:project-format:1.0:manifest#/$defs/extensions"
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "project_id",
+    "name",
+    "domains"
+  ],
+  "additionalProperties": false
+}

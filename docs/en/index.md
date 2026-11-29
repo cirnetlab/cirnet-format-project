@@ -18,9 +18,10 @@ profiles and domain schemas have independent version numbers.
 - [Project model](architecture/project-model.md) describes files, identities and references.
 - [Transactions and recovery](architecture/transactions.md) describes native writes.
 - [Package security](architecture/package-security.md) describes archive and path boundaries.
-- [Format 1.0 specification and schemas](../../spec/1.0/README.md) define the persisted formats.
-
-- [CAD container proposal 0.1](architecture/cad-container-proposal-v0.1.md) defines the future representation boundary.
+- [Format 1.0 specification and schemas](../../spec/1.0/README.md) define the baseline persisted formats.
+- [Format 1.1 and CAD Container 1.0](../../spec/1.1/README.md) specify opt-in CAD registration and storage.
+- [CAD architecture and SolidCraft adapter boundary](architecture/cad-container-v1.0.md) explains integration and future compatibility mappings.
+- [CAD container proposal 0.1](architecture/cad-container-proposal-v0.1.md) records the original design.
 
 ## Contribute and verify
 

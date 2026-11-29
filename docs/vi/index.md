@@ -18,9 +18,10 @@ chuyên ngành có số phiên bản độc lập.
 - [Mô hình dự án](architecture/project-model.md) mô tả tệp, định danh và tham chiếu.
 - [Giao dịch và phục hồi](architecture/transactions.md) mô tả thao tác ghi native.
 - [Bảo mật gói](architecture/package-security.md) mô tả giới hạn của kho lưu trữ và đường dẫn.
-- [Đặc tả và schema định dạng 1.0](../../spec/1.0/README.md) xác định các định dạng lưu trữ.
-
-- [Đề xuất container CAD 0.1](architecture/cad-container-proposal-v0.1.md) xác định ranh giới biểu diễn tương lai.
+- [Đặc tả và schema định dạng 1.0](../../spec/1.0/README.md) xác định các định dạng lưu trữ cơ sở.
+- [Định dạng 1.1 và Container CAD 1.0](../../spec/1.1/README.md) đặc tả cách chủ động chọn đăng ký và lưu trữ CAD.
+- [Kiến trúc CAD và ranh giới adapter SolidCraft](architecture/cad-container-v1.0.md) giải thích cách tích hợp và ánh xạ tương thích trong tương lai.
+- [Đề xuất container CAD 0.1](architecture/cad-container-proposal-v0.1.md) ghi lại thiết kế ban đầu.
 
 ## Đóng góp và kiểm chứng
 
@@ -36,4 +37,4 @@ chuyên ngành có số phiên bản độc lập.
 - [Phạm vi cấp phép](../../LICENSING.md) mô tả các điều khoản áp dụng.
 
 <!-- source: docs/en/index.md -->
-<!-- source-sha256: f9fe68b236beb660946504d17dd44e884bc3306d4651bc4017baf086f1d80672 -->
+<!-- source-sha256: 46f7d7d49ac5fe13864b5a64eb7cf9f7e12a7aa20457c250f4d9b159a18596a2 -->

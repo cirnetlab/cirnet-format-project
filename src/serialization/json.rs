@@ -14,6 +14,19 @@ pub(crate) fn read<T: DeserializeOwned>(bytes: &[u8], limits: &Limits) -> Result
 }
 
 pub(crate) fn preflight(bytes: &[u8], limits: &Limits) -> Result<()> {
+    preflight_with_numeric_range(bytes, limits, true)
+}
+
+#[cfg(feature = "package")]
+pub(crate) fn preflight_cad_design(bytes: &[u8], limits: &Limits) -> Result<()> {
+    preflight_with_numeric_range(bytes, limits, false)
+}
+
+fn preflight_with_numeric_range(
+    bytes: &[u8],
+    limits: &Limits,
+    enforce_binary64_range: bool,
+) -> Result<()> {
     check_limit("JSON bytes", bytes.len() as u64, limits.max_json_bytes)?;
     std::str::from_utf8(bytes).map_err(|error| Error::JsonPolicy {
         offset: error.valid_up_to(),
@@ -24,6 +37,7 @@ pub(crate) fn preflight(bytes: &[u8], limits: &Limits) -> Result<()> {
         pos: 0,
         nodes: 0,
         limits,
+        enforce_binary64_range,
     };
     scanner.value(1)?;
     scanner.space();
@@ -47,6 +61,7 @@ struct Scanner<'a> {
     pos: usize,
     nodes: usize,
     limits: &'a Limits,
+    enforce_binary64_range: bool,
 }
 
 struct StringToken {
@@ -167,6 +182,9 @@ impl<'a> Scanner<'a> {
         let value = &self.bytes[start..self.pos];
         // Check JSON number grammar without allocating an arbitrary-precision Number.
         serde_json::from_slice::<IgnoredAny>(value)?;
+        if !self.enforce_binary64_range {
+            return Ok(());
+        }
         let text = std::str::from_utf8(value).expect("scanner accepts only ASCII number bytes");
         let machine = text
             .parse::<f64>()

@@ -1,5 +1,5 @@
 mod digest;
-#[cfg(feature = "native")]
+#[cfg(feature = "package")]
 pub(crate) use digest::transfer;
 #[cfg(feature = "package")]
 pub(crate) use digest::transfer_with;

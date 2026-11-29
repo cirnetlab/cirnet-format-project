@@ -9,7 +9,8 @@ resources needed for the current operation.
 | `.cirproj` | UTF-8 JSON | Engineering project manifest |
 | `.cirsch` | UTF-8 JSON envelope | Schematic |
 | `.cirpcb` | UTF-8 JSON envelope | PCB |
-| `.cir3d` | UTF-8 JSON envelope and model references | 3D assembly |
+| `.cir3d` | UTF-8 JSON envelope and model references | 3D assembly placement |
+| `.circad` | ZIP32, exact UTF-8 JSON and native binary payloads | Authoritative CAD design under Manifest 1.1 |
 | `.cirlib` | UTF-8 JSON envelope and asset references | Engineering library |
 | `.cirpkg` | ZIP32, JSON and native assets | Portable project package |
 
@@ -46,5 +47,10 @@ be inspected and transferred
 byte-for-byte when the operation allows preservation. Their registry identity
 and unknown data remain available even when editing is unavailable.
 
-See the [1.0 specification](../../../spec/1.0/README.md) for field, numeric,
-relation and path constraints.
+For a registered CAD container, choose an owner codec by container version,
+domain schema format and domain schema version. CAD container inspection
+and required-content verification establish structural facts. The owner
+independently establishes semantic validity and authoring capability.
+See the [1.1 profile](../../../spec/1.1/README.md) and the
+[1.0 specification](../../../spec/1.0/README.md) for field, numeric, relation
+and path constraints.

@@ -11,6 +11,7 @@ payloads. Those domain engines can use the format through caller-supplied codecs
 | --- | --- |
 | Project metadata, registry invariants and manifest codec | `src/manifest/` |
 | Document envelopes and registered codec capabilities | `src/document/` |
+| CAD container inspection, verification and writing | `src/cad/` |
 | Resource identity, portable paths, references and dependency queries | `src/resource/` |
 | Bounded deterministic JSON | `src/serialization/` |
 | Version detection, explicit transitions and legacy CircuitGraph import | `src/migration/` |
@@ -34,6 +35,7 @@ presentation. Server persistence and authorization remain with Remote in the
 current Lab implementation. Hardware owns station enforcement. See the authoritative
 [CIRNETLAB ownership routing](https://github.com/cirnetlab/cirnet-rules/blob/master/en/references/architecture-routing.md).
 
-The [CAD container architecture proposal](cad-container-proposal-v0.1.md)
-separates .cir3d assembly placement from editable CAD model data and describes
-the planned representation boundary.
+[Project Format 1.1](../../../spec/1.1/README.md) adds explicit CAD document
+registration. The [CAD architecture](cad-container-v1.0.md) specifies how
+`.cir3d` assembly placement references `.circad` design documents and
+routes CAD semantics and interoperability to the domain owner.

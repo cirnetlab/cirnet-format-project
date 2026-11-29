@@ -39,3 +39,51 @@ for (const { name, schema, schema_accepts, input } of corpus.cases) {
 }
 console.log(`Draft 2020-12 conformance passed for ${corpus.cases.length} cases`);
 
+const profile11 = join(__dirname, '..', 'spec', '1.1');
+const manifest10 = validators.get('manifest');
+const integrity10 = validators.get('integrity');
+const manifest11 = ajv.compile(readJson(join(profile11, 'manifest.schema.json')));
+const integrity11 = ajv.compile(readJson(join(profile11, 'integrity.schema.json')));
+const cadEntry = {
+  id: 'design',
+  kind: 'cad',
+  schema_version: '22',
+  path: 'design.circad',
+  extensions: { 'cirnet.representation': 'cad-container' },
+};
+const manifest = {
+  format: 'cirnet.project',
+  format_version: '1.1',
+  project_id: 'cad-fixture',
+  name: 'CAD fixture',
+  domains: ['mechanical'],
+  documents: [cadEntry],
+};
+assert.equal(manifest11(manifest), true, ajv.errorsText(manifest11.errors));
+assert.equal(manifest10(manifest), false);
+assert.equal(manifest11({ ...manifest, documents: [{ ...cadEntry, kind: 'schematic' }] }), false);
+assert.equal(manifest11({ ...manifest, documents: [{ ...cadEntry, path: 'design.CIRCAD' }] }), false);
+const inventory = {
+  format: 'cirnet.package',
+  format_version: '1.1',
+  algorithm: 'sha256',
+  entries: { 'project.cirproj': { bytes: 10, sha256: 'a'.repeat(64) } },
+};
+assert.equal(integrity11(inventory), true, ajv.errorsText(integrity11.errors));
+assert.equal(integrity10(inventory), false);
+assert.equal(integrity11({ ...inventory, entries: {} }), false);
+console.log('Draft 2020-12 conformance passed for 7 additional Profile 1.1 assertions');
+
+const cad11 = ajv.compile(readJson(join(profile11, 'cad-container.schema.json')));
+const cadMetadata = {
+  format: 'cirnet.cad-container',
+  format_version: '1.0',
+  schema: { format: 'solidcraft', version: '22' },
+  document_sha256: 'b'.repeat(64),
+  required_blobs: [{ sha256: 'a'.repeat(64), encoding: 'brep', bytes: 1 }],
+};
+assert.equal(cad11(cadMetadata), true, ajv.errorsText(cad11.errors));
+assert.equal(cad11({ ...cadMetadata, extra_from_future: {} }), true);
+assert.equal(cad11({ ...cadMetadata, format_version: '2.0' }), false);
+assert.equal(cad11({ ...cadMetadata, required_blobs: [{ ...cadMetadata.required_blobs[0], encoding: 'BREP' }] }), false);
+console.log('Draft 2020-12 conformance passed for 4 CAD container metadata assertions');

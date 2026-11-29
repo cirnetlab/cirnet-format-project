@@ -12,6 +12,7 @@ Engine chuyên ngành có thể dùng định dạng qua codec do bên gọi cun
 | --- | --- |
 | Metadata dự án, bất biến của sổ đăng ký và codec manifest | `src/manifest/` |
 | Envelope tài liệu và khả năng codec đã đăng ký | `src/document/` |
+| Kiểm tra metadata, xác minh và ghi container CAD | `src/cad/` |
 | Định danh tài nguyên, đường dẫn di động, tham chiếu và truy vấn phụ thuộc | `src/resource/` |
 | JSON xác định và có giới hạn | `src/serialization/` |
 | Nhận diện phiên bản, chuyển đổi tường minh và nhập CircuitGraph cũ | `src/migration/` |
@@ -36,9 +37,10 @@ từ schema. Interface sở hữu phần hiển thị của trình chỉnh sửa
 quyền máy chủ vẫn thuộc Remote trong triển khai Lab hiện hành. Hardware thực
 thi bảo vệ tại trạm. Xem [bảng phân quyền sở hữu của CIRNETLAB](https://github.com/cirnetlab/cirnet-rules/blob/master/en/references/architecture-routing.md).
 
-[Đề xuất kiến trúc container CAD](cad-container-proposal-v0.1.md) tách bố trí
-lắp ráp .cir3d khỏi dữ liệu mô hình CAD có thể chỉnh sửa và mô tả ranh giới
-biểu diễn dự kiến.
+[Định dạng dự án 1.1](../../../spec/1.1/README.md) bổ sung đăng ký tài liệu
+CAD tường minh. [Kiến trúc CAD](cad-container-v1.0.md) mô tả cách lắp ráp
+`.cir3d` tham chiếu tài liệu thiết kế `.circad` và giao ngữ nghĩa CAD cùng
+khả năng tương tác cho bên sở hữu chuyên ngành.
 
 <!-- source: docs/en/architecture/overview.md -->
-<!-- source-sha256: dae70f356145f8f9bc3c2c6f55c2bc57d7cb25e4c98c73d82a0da957367dc75a -->
+<!-- source-sha256: 9bacc237e7cdf5efd32f10f3f218425209ee7131f7dbb291f5df95732f187534 -->

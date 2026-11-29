@@ -27,6 +27,14 @@ pub(crate) fn check_limits<R>(changes: &ChangeSet<R>, limits: &Limits) -> Result
 }
 
 pub(crate) fn check_identity(previous: &Manifest, next: &Manifest) -> Result<()> {
+    if previous.format_version != next.format_version
+        && !(previous.format_version == crate::MANIFEST_FORMAT_VERSION
+            && next.format_version == crate::CAD_MANIFEST_FORMAT_VERSION)
+    {
+        return Err(Error::Validation(
+            "unsupported project profile transition".into(),
+        ));
+    }
     if previous.project_id != next.project_id || !preserves(&previous.extensions, &next.extensions)
     {
         return Err(Error::Validation(
@@ -88,6 +96,7 @@ pub(crate) fn manifest<'a, 'b, R>(
             previous.get(write.id.as_str()).copied(),
             *resource,
             write.mode,
+            next,
         )?;
         // Manifest validation already established globally unique paths.
         if resource.path() != Some(&write.path) || !operations.insert(write.id.as_str()) {
@@ -137,8 +146,15 @@ pub(crate) fn manifest<'a, 'b, R>(
                 return Err(Error::Validation(format!("{id} is still registered")));
             }
             Some(new) => {
-                check_extensions(old, new)?;
-                if operations.contains(id) || !same_registration(old, new)? {
+                if let (Resource::Document(before), Resource::Document(after)) = (old, new)
+                    && previous_manifest.is_cad_document(before) != next.is_cad_document(after)
+                {
+                    return Err(Error::Validation(format!(
+                        "document representation would change for {id}"
+                    )));
+                }
+                check_extensions(old, new, next)?;
+                if operations.contains(id) || !same_registration(old, new, next)? {
                     old_affected.push(id);
                     new_affected.push(new.id());
                     if !operations.contains(id) {
@@ -239,7 +255,12 @@ fn resource_map(manifest: &Manifest) -> ResourceMap<'_> {
         .collect()
 }
 
-fn check_write(old: Option<Resource<'_>>, next: Resource<'_>, mode: WriteMode) -> Result<()> {
+fn check_write(
+    old: Option<Resource<'_>>,
+    next: Resource<'_>,
+    mode: WriteMode,
+    manifest: &Manifest,
+) -> Result<()> {
     match (old, next, mode) {
         (None, Resource::Document(_) | Resource::Asset(_), WriteMode::Create) => Ok(()),
         (
@@ -256,7 +277,13 @@ fn check_write(old: Option<Resource<'_>>, next: Resource<'_>, mode: WriteMode) -
                 {
                     Ok(())
                 }
-                WriteMode::Migrate if old.schema_version != new.schema_version => Ok(()),
+                WriteMode::Migrate
+                    if old.schema_version != new.schema_version
+                        || (manifest.is_cad_document(old) && manifest.is_cad_document(new)) =>
+                {
+                    // CAD migrations also select an independent on-disk container version.
+                    Ok(())
+                }
                 _ => Err(Error::Validation(format!(
                     "invalid document transition for {}",
                     old.id
@@ -276,10 +303,13 @@ fn preserves(before: &crate::Extensions, after: &crate::Extensions) -> bool {
         .all(|(name, value)| after.get(name) == Some(value))
 }
 
-fn check_extensions(old: Resource<'_>, new: Resource<'_>) -> Result<()> {
+fn check_extensions(old: Resource<'_>, new: Resource<'_>, manifest: &Manifest) -> Result<()> {
     let protected = match (old, new) {
         (Resource::Document(a), Resource::Document(b)) => preserves(&a.extensions, &b.extensions),
         (Resource::Asset(a), Resource::Asset(b)) => preserves(&a.extensions, &b.extensions),
+        (Resource::Asset(a), Resource::Document(b)) if cad_promotion(old, new, manifest) => {
+            preserves(&a.extensions, &b.extensions)
+        }
         (Resource::ExternalLibrary(_), Resource::ExternalLibrary(_)) => true,
         _ => false,
     };
@@ -292,7 +322,12 @@ fn check_extensions(old: Resource<'_>, new: Resource<'_>) -> Result<()> {
     Ok(())
 }
 
-fn same_registration(old: Resource<'_>, new: Resource<'_>) -> Result<bool> {
+pub(crate) fn cad_promotion(old: Resource<'_>, new: Resource<'_>, manifest: &Manifest) -> bool {
+    matches!((old, new), (Resource::Asset(a), Resource::Document(d))
+        if manifest.is_cad_document(d) && a.path == d.path)
+}
+
+fn same_registration(old: Resource<'_>, new: Resource<'_>, manifest: &Manifest) -> Result<bool> {
     match (old, new) {
         (Resource::Document(old), Resource::Document(new))
             if old.path == new.path
@@ -303,6 +338,7 @@ fn same_registration(old: Resource<'_>, new: Resource<'_>) -> Result<bool> {
         }
         (Resource::Asset(old), Resource::Asset(new)) if old.path == new.path => Ok(old == new),
         (Resource::ExternalLibrary(old), Resource::ExternalLibrary(new)) => Ok(old == new),
+        _ if cad_promotion(old, new, manifest) => Ok(false),
         _ => Err(Error::Validation(format!(
             "resource {} needs an explicit write",
             new.id()

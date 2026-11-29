@@ -7,7 +7,20 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(feature = "package")]
+mod cad_codec;
 mod registry;
+#[cfg(feature = "native")]
+pub(crate) use cad_codec::require_supported_cad;
+#[cfg(feature = "native")]
+pub(crate) use cad_codec::verify_registered_cad;
+#[cfg(feature = "package")]
+pub(crate) use cad_codec::verify_registered_cad_with;
+#[cfg(feature = "package")]
+pub use cad_codec::{
+    CadCodecKey, CadCodecRegistration, CadDomainValidator, CadMigration, CadMigrationValidator,
+    CadReadSeek,
+};
 pub use registry::{
     CodecKey, CodecRegistration, CodecRegistry, DocumentCapabilities, DocumentInspection,
     DocumentMigration, MigrationValidator,

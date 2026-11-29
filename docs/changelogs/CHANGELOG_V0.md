@@ -6,6 +6,12 @@
 
 ### Added
 
+- Add the opt-in [Manifest and Package Profile 1.1](../../spec/1.1/README.md)
+  for registered CAD documents, with exact-byte legacy asset promotion.
+- Inspect and write CAD Container 1.0 with opaque owner JSON, SHA-256 blob
+  deduplication, independent cache metadata and seekable verification.
+- Add exact CAD codec and migration registration, and extend existing
+  transaction, recovery and package paths to registered CAD resources.
 - Add bounded validated read sets, structured transaction outcomes and an
   explicit path for changing registered resource metadata.
 - Register exact owner migration edges and qualify a standalone Rust consumer.
@@ -21,8 +27,8 @@
 - Decode current manifests directly after strict JSON preflight. Retain
   version diagnostics and the full resource graph validation.
 
-- Clarify Project Manager ownership and document the proposed CAD
-  representation boundary while preserving Project Format 1.0.
+- Clarify Project Manager ownership and document the
+  [CAD representation and future adapter boundary](../en/architecture/cad-container-v1.0.md).
 
 ### Fixed
 
