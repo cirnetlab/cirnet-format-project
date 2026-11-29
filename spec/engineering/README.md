@@ -1,0 +1,144 @@
+# Engineering domain schemas 1.0
+
+The following payload contracts use the existing
+[JSON Document Envelope 1.0](../1.0/README.md) with the exact keys below. The
+manifest still selects Project Profile 1.0 or 1.1 and owns the resource
+registry. The envelope ID is the document's registered ID.
+
+| Extension | Envelope kind | Envelope schema version | Payload schema |
+| --- | --- | --- | --- |
+| `.cirlib` | `library` | `cirnet-library-1.0` | [Library](cirnet-library-1.0.schema.json) |
+| `.cirsch` | `schematic` | `cirnet-schematic-1.0` | [Schematic](cirnet-schematic-1.0.schema.json) |
+| `.cir3d` | `assembly` | `cirnet-assembly-1.0` | [Assembly](cirnet-assembly-1.0.schema.json) |
+
+## Wire contract
+
+The Rust models in [engineering](../../src/engineering/mod.rs) generate the
+Draft 2020-12 payload schemas. Run
+`cargo run --locked --example engineering_schemas -- spec/engineering` to
+refresh those files after an intentional contract change. Schema validation
+checks shape. The Rust implementation additionally checks referential,
+numerical and engineering invariants described below.
+
+Each record lists required fields explicitly. An optional field may be
+omitted or null. Typed encoding omits absent fields and preserves authored
+array order. An optional Boolean with no value is false when used as a
+flag. Objects reject unknown fields except within supported namespaced
+`extensions` maps. The codec retains their arbitrary JSON values, including
+exact decimal numbers. Coordinates in 2D use signed 64-bit integer
+nanometres. Readers must preserve integers beyond JavaScript's safe integer
+range. 3D transforms use finite binary64 values. Hashes cover exact input
+bytes, including whitespace and numeric serialization.
+
+IDs use 1–128 ASCII characters, start with a letter or digit and allow
+letters, digits, dot, dash and underscore. They are case-sensitive. Resource
+IDs are project-scoped. Engineering IDs are scoped to the containing
+document or declaring record indicated by their reference. Title and path
+changes retain IDs. Copying a project into a new project identity retains its
+local resource IDs and document-scoped IDs. Copying a document into a new
+resource identity retains its local objects and external references unless
+the caller supplies an explicit transformation.
+
+Existing payload keys, CircuitGraph 1.0–1.2, PCB documents and CAD containers
+keep their established contracts. Unsupported versions stay byte-preserving.
+Migration requires an independently validated, explicit transition.
+The registry accepts owner-supplied transitions to and from the typed keys.
+
+## Project context and locks
+
+Standalone decoding checks shape and document-local invariants. In a project
+or package, resolve shared references with the manifest graph and exact
+recorded digests. A payload names the sub-object and revision. The manifest
+edge declares the corresponding project relationship.
+
+| Payload reference | Manifest relationship | Target |
+| --- | --- | --- |
+| Artwork, datasheet or simulation model | `dependency` | Registered native asset |
+| 3D model | `dependency` | Registered native asset or CAD container |
+| Library or component | `library` | Registered typed local library |
+| Schematic instance | `reference` | Registered typed schematic and instance ID |
+
+Required references must resolve locally. No network access or revision
+fallback occurs. Multiple references to one resource must all match its
+exact SHA-256. A component also selects its exact library version, component
+ID, component revision ID and variant. Version and revision strings are exact
+tokens. They are never compared as ranges. An assembly may name a schematic
+instance alone. When both associations are present, the component lock must
+match that instance. The reference index limits its aggregate retained facts
+using `Limits::max_json_nodes`.
+
+Stage coordinated revision changes in one Format Core change set. Existing
+resources whose bytes change as part of a multi-resource publication use new
+paths. Register those paths under the same IDs in the proposed manifest and
+keep the old revisions in the read set. An incompatible file change rejects
+before the manifest commit point. A portable package writes all registered
+local members and validates the same locks against its integrity inventory.
+Working project export holds the cooperative writer lock and rechecks the
+streamed member bytes before publication. Filesystems without atomic
+multi-file snapshots require external editors to cooperate with project
+transactions for isolation.
+
+## Library
+
+A library version gives the namespace a registered set of component
+revisions. Component IDs may repeat with different revision IDs. Each
+revision defines logical pins and at least one variant. Symbols share units.
+A variant binds each pin of each selected symbol unit to a declared logical
+pin. A logical pin may occur on several symbol pins. A selected footprint's
+pads each map to one physical terminal. Every declared terminal has at least
+one pad. A terminal may omit its logical pin for a mechanical connection or
+unconnected lead.
+
+Component electrical parameters use the stated base unit and exact decimal
+value. `tolerance_ppm` is an optional relative tolerance from 0 to 1,000,000.
+An instance override that shares a parameter ID uses the definition's unit.
+Assembly models use millimetre origins and mount points. Simulation
+descriptors carry a dialect, native asset and optional logical terminal
+bindings. Artwork and native geometry are external model references.
+
+## Schematic
+
+A schematic has one root sheet. Each other sheet names its parent. An
+instance can place more than one symbol unit, including units placed on
+different sheets. Schematic positions use a rightward X axis and an upward
+Y axis. Rotation is counterclockwise in 90-degree increments. Mirroring
+reflects the symbol's local X coordinate before rotation.
+
+A point can belong to at most one net. Net membership is authoritative.
+Several placed symbol pins can refer to one logical pin on an instance.
+Their assigned nets must agree. Unassigned aliases are permitted.
+The ends of a wire share its sheet and match its declared net or are both
+unassigned. Coordinate crossings have no effect. To join segments through
+a junction, use the same explicit junction point at the segment ends.
+Pin anchor and routing coordinates describe presentation. The referenced
+unit and symbol pin determine the connection identity.
+
+A child port can reference a port on its immediate parent sheet. Both
+points share the same net membership. Local label names identify one net
+per sheet and global label names identify one net across sheets.
+Hierarchical labels identify a port and match its name. Text labels do not
+create connections. Each bus gives unique member indices and net IDs.
+An unbound child port, an unconnected pin and an open endpoint are editing
+diagnostics. The netlist groups connected pin instances by lexical net ID
+and sorts pins by instance, placement and symbol pin. It conveys authored
+connectivity and carries no execution or safety approval.
+
+## Assembly
+
+Assemblies are right-handed in millimetres. Each root placement is relative
+to the assembly origin. Transform a column vector by positive local axis
+scale, then quaternion rotation, then translation. The quaternion is
+`[x, y, z, w]` with squared norm within `1e-9` of one. The projection
+normalizes before use. Compose a world transform as parent times local.
+The result is an affine matrix and may contain shear under nonuniform
+ancestor scaling. A configuration can override local placement or suppress
+an instance and its descendants. Validation checks composed transforms for
+every configuration with transform overrides. The summed instance counts of
+those configurations are limited to 2,000,000.
+
+Two distinct instances and valid local anchors define an attachment pair.
+Distance constraints use millimetres. Joint axes are unit vectors in the
+source anchor frame. Revolute travel is radians and prismatic travel is
+millimetres. Fixed joints have no axis or travel. Constraints and joints
+carry authored intent. Geometry evaluation, constraint solving and
+simulation require their own engine and evidence.

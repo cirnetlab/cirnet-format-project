@@ -1,6 +1,20 @@
 use super::{DocumentKind, DocumentRead, EnvelopeVersion, read_structure};
-use crate::{DocumentEntry, Error, Limits, Result, manifest::check_token};
+use crate::{DocumentEntry, Error, Limits, Result, engineering, manifest::check_token};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::sync::LazyLock;
+
+static ENGINEERING_CODECS: LazyLock<[CodecRegistration; 3]> = LazyLock::new(|| {
+    engineering::EngineeringSchema::ALL.map(|schema| CodecRegistration {
+        key: CodecKey {
+            kind: DocumentKind::from(schema.kind()),
+            envelope_version: EnvelopeVersion::V1,
+            schema_version: schema.version().into(),
+        },
+        validate: engineering::validate_registered,
+        writable: true,
+        migratable: true,
+    })
+});
 
 /// Codec selection uses the kind, the envelope representation and the exact owner schema.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -56,8 +70,8 @@ impl<'a> DocumentInspection<'a> {
     }
 }
 
-/// Owner codecs supplied by the host. An empty registry supports portable structure and
-/// opaque preservation, with no domain write or migration capabilities.
+/// Built-in engineering codecs and explicit owner registrations.
+/// Other containers retain their structural and opaque preservation capabilities.
 #[derive(Clone, Debug, Default)]
 pub struct CodecRegistry {
     registrations: HashMap<CodecKey, CodecRegistration>,
@@ -77,6 +91,11 @@ impl CodecRegistry {
     /// Register a codec for one exact key. Repeated and inconsistent registrations are errors.
     pub fn register(&mut self, registration: CodecRegistration) -> Result<()> {
         let key = &registration.key;
+        if self.get(key).is_some() {
+            return Err(Error::Validation(
+                "duplicate document codec registration".into(),
+            ));
+        }
         check_token(key.kind.as_str(), "document kind")?;
         check_token(&key.schema_version, "document schema version")?;
         if key.kind != DocumentKind::from(key.kind.as_str()) {
@@ -105,7 +124,9 @@ impl CodecRegistry {
     }
 
     pub fn get(&self, key: &CodecKey) -> Option<&CodecRegistration> {
-        self.registrations.get(key)
+        self.registrations
+            .get(key)
+            .or_else(|| ENGINEERING_CODECS.iter().find(|codec| &codec.key == key))
     }
 
     /// Register a directed migration between already registered, compatible owner codecs.
@@ -196,7 +217,11 @@ impl CodecRegistry {
         let codec = self
             .get(&source_key)
             .ok_or_else(|| unsupported("document migration source", source))?;
-        (codec.validate)(source, original)?;
+        if engineering::EngineeringSchema::for_entry(source).is_some() {
+            engineering::validate_decoded(source, previous)?;
+        } else {
+            (codec.validate)(source, original)?;
+        }
         transition(source, original, target, proposed)
     }
 
@@ -238,6 +263,9 @@ impl CodecRegistry {
         let codec = self
             .registration_for(entry, &document)
             .ok_or_else(|| unsupported("document domain", entry))?;
+        if engineering::EngineeringSchema::for_entry(entry).is_some() {
+            return engineering::validate_decoded(entry, &document);
+        }
         (codec.validate)(entry, bytes)
     }
 
@@ -281,6 +309,9 @@ impl CodecRegistry {
             .registration_for(entry, document)
             .filter(|codec| codec.writable && (!migration || codec.migratable))
             .ok_or_else(|| unsupported(domain, entry))?;
+        if engineering::EngineeringSchema::for_entry(entry).is_some() {
+            return engineering::validate_decoded(entry, document);
+        }
         (codec.validate)(entry, bytes)
     }
 

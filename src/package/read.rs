@@ -5,6 +5,7 @@ use super::{
 use crate::{
     Error, Limits, Manifest, ProjectPath, Result, archive, decode_document, decode_manifest,
     document::verify_registered_cad_with,
+    engineering::EngineeringIndex,
     error::{check_limit, io},
     integrity::transfer_with,
     json,
@@ -202,6 +203,7 @@ impl<R: Read + Seek> Inspected<R> {
             manifest_bytes,
         } = self;
         let manifest_name = path(MANIFEST_ENTRY);
+        let mut engineering = EngineeringIndex::new();
         for (name, doc) in members(&manifest)? {
             let limit = limit_for(&manifest, &name, doc, limits);
             if name == manifest_name {
@@ -219,7 +221,10 @@ impl<R: Read + Seek> Inspected<R> {
             } else if let Some(entry) = doc {
                 let mut bytes = Vec::new();
                 archive.read(&name, &mut bytes, limit, operation)?;
-                decode_document(entry, &bytes, limits)?;
+                let decoded = decode_document(entry, &bytes, limits)?;
+                engineering.observe_read(entry, decoded, limits, || {
+                    archive.inventory.entries[&name].sha256.clone()
+                })?;
                 stage.store(&name, &bytes)?;
             } else {
                 let mut writer = stage.create(&name)?;
@@ -227,6 +232,13 @@ impl<R: Read + Seek> Inspected<R> {
                 stage.finish(&name, writer)?;
             }
         }
+        engineering.validate(&manifest, limits, |resource| {
+            resource
+                .path()
+                .and_then(|path| archive.inventory.entries.get(path))
+                .map(|item| item.sha256.clone())
+                .ok_or_else(|| Error::Missing(resource.id().into()))
+        })?;
         operation.check(None, 0)?;
         Ok((manifest, archive.inventory))
     }

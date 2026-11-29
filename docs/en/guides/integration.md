@@ -43,3 +43,23 @@ project session and bind the wrapper to its originating handle. The digest
 can match across working copies. For a content dependency without document
 payloads, use the revision-only API with exact hashes. Check typed
 publication and rejection outcomes before retrying or refreshing a view.
+
+## Typed engineering documents
+
+Select an exact schema from [Engineering domain schemas](../../../spec/engineering/README.md).
+`EngineeringDocument::decode` and `encode` preserve namespaced extension
+values and validate document-local engineering rules. `CodecRegistry::new`
+provides the built-in codecs for those exact keys. The registry can still
+accept owner codecs for other keys.
+
+Use `Project::validate_engineering` for a working project's supported
+documents and exact reference locks. For a portable consumer, observe
+documents from one snapshot with `EngineeringIndex` and supply the matching
+resource digests. A library dependency or model reference resolves via a
+local registered resource and its declared manifest link. Use a staged
+`ChangeSet` to update both a pinned dependency and its dependents.
+
+Package inspection reads the manifest. Full import verification validates
+member integrity and supported engineering reference locks before
+publication. Retain the original bytes when forwarding unsupported
+documents.

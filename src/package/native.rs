@@ -67,17 +67,26 @@ pub fn export_with_progress<W: Write + Seek>(
 }
 
 fn export_with<W: Write + Seek>(
+    sink: W,
+    project: &Project,
+    compression: Compression,
+    operation: &mut Operation<'_>,
+) -> Result<W> {
+    operation.check(None, 0)?;
+    let _lock = write_lock(project.root())?;
+    export_locked(sink, project, compression, operation)
+}
+
+fn export_locked<W: Write + Seek>(
     mut sink: W,
     project: &Project,
     compression: Compression,
     operation: &mut Operation<'_>,
 ) -> Result<W> {
     write::check_empty_sink(&mut sink)?;
-    operation.check(None, 0)?;
-    let _lock = write_lock(project.root())?;
     project.ensure_no_pending()?;
     project.check_revision()?;
-    let sink = write::export_into_empty(
+    let (sink, inventory) = write::export_into_empty(
         sink,
         project.manifest(),
         &NativeSource(project.root()),
@@ -85,6 +94,27 @@ fn export_with<W: Write + Seek>(
         project.limits(),
         operation,
     )?;
+    let manifest_path = path(MANIFEST_ENTRY);
+    for (member, expected) in inventory.entries {
+        if member == manifest_path {
+            continue;
+        }
+        let input = open_regular(project.root(), &member)?;
+        let (bytes, digest) = transfer_with(
+            input,
+            std::io::sink(),
+            expected.bytes,
+            member.as_str(),
+            |_| operation.check(None, 0),
+        )
+        .map_err(|error| match error {
+            Error::Limit { .. } => Error::Conflict(member.to_string()),
+            other => other,
+        })?;
+        if bytes != expected.bytes || digest != expected.sha256 {
+            return Err(Error::Conflict(member.to_string()));
+        }
+    }
     project.check_revision()?;
     Ok(sink)
 }
@@ -152,7 +182,9 @@ fn export_file_with(
     }
     let parent = trusted_root(parent)?;
     let mut temp = NamedTempFile::new_in(&parent).map_err(|error| io(name.as_str(), error))?;
-    export_with(temp.as_file_mut(), project, compression, operation)?;
+    operation.check(None, 0)?;
+    let _lock = write_lock(project.root())?;
+    export_locked(temp.as_file_mut(), project, compression, operation)?;
     temp.as_file()
         .sync_all()
         .map_err(|error| io(name.as_str(), error))?;

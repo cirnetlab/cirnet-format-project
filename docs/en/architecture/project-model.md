@@ -37,13 +37,20 @@ dependencies follow their owner schema. Native artifacts remain local registry
 members. The external library coordinate is metadata until an authorized caller
 resolves it.
 
+The [engineering payload contracts](../../../spec/engineering/README.md)
+use existing manifest relationships and exact content digests to resolve
+local library, model and schematic instance references. The graph remains
+the authority for registered resource relationships. An engineering
+reference also identifies the exact typed object inside its target.
+
 ## Document capabilities
 
 Envelope inspection and structural decoding establish container-level facts.
 Use `CodecRegistry` to determine domain capabilities by document kind, envelope
-version and schema version. Register owner validation, writing and migration
-capabilities explicitly through `CodecRegistration`. Unsupported documents can
-be inspected and transferred
+version and schema version. Format Core includes the three engineering
+codecs for their exact 1.0 schema keys. Register other owner validation,
+writing and migration capabilities through `CodecRegistration`.
+Unsupported documents can be inspected and transferred
 byte-for-byte when the operation allows preservation. Their registry identity
 and unknown data remain available even when editing is unavailable.
 

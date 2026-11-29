@@ -396,6 +396,128 @@ fn advanced(area: &Path) {
     }
 }
 
+fn engineering() {
+    use cirnet_format_project::engineering::{
+        ASSEMBLY_V1, EngineeringDocument, LIBRARY_V1, SCHEMATIC_V1,
+    };
+    use serde_json::json;
+
+    let limits = Limits::default();
+    let entry = DocumentEntry {
+        id: "schematic".into(),
+        path: p("schematic.cirsch"),
+        kind: "schematic".into(),
+        schema_version: SCHEMATIC_V1.into(),
+        title: None,
+        links: vec![],
+        extensions: Default::default(),
+    };
+    let mut points = Vec::new();
+    let mut nets = Vec::new();
+    let mut wires = Vec::new();
+    for index in 0..2_000 {
+        let a = format!("start-{index}");
+        let b = format!("end-{index}");
+        let net = format!("net-{index}");
+        points
+            .push(json!({"id":a,"sheet":"root","position_nm":[0,index * 1000],"kind":"junction"}));
+        points.push(
+            json!({"id":b,"sheet":"root","position_nm":[1000,index * 1000],"kind":"junction"}),
+        );
+        nets.push(json!({"id":net,"points":[a,b]}));
+        wires
+            .push(json!({"id":format!("wire-{index}"),"sheet":"root","start":a,"end":b,"net":net}));
+    }
+    let bytes = Document::new(&entry, json!({
+        "sheets":[{"id":"root","name":"Root"}],"instances":[],"points":points,"nets":nets,"wires":wires
+    })).to_bytes(&limits).unwrap();
+    let mut decode = Vec::new();
+    let mut projection = Vec::new();
+    for trial in 0..=TRIALS {
+        let (document, _) = measure(&mut decode, || {
+            EngineeringDocument::decode(&entry, &bytes, &limits).unwrap()
+        });
+        let EngineeringDocument::Schematic(schematic) = document else {
+            unreachable!()
+        };
+        let netlist = measure(&mut projection, || schematic.netlist().unwrap());
+        assert_eq!(netlist.len(), 2_000);
+        if trial == 0 {
+            decode.clear();
+            projection.clear();
+        }
+    }
+    println!(
+        "Typed schematic: 2,000 nets, 4,000 points, 2,000 wires, {} B JSON",
+        bytes.len()
+    );
+    println!(
+        "{:<21} {:>10} {:>10} {:>10}",
+        "milliseconds", "min", "median", "p95"
+    );
+    summary("Decode and validate", decode);
+    summary("Netlist projection", projection);
+
+    let components: Vec<_> = (0..2_000)
+        .map(|index| {
+            json!({
+                "id":format!("part-{index}"),"revision":"r1","name":format!("Part {index}"),
+                "pins":[{"id":"input","function":"input"},{"id":"output","function":"output"}],
+                "variants":[{"id":"demo","units":[]}],
+                "parameters":[{"id":"delay","value":0.000001,"unit":"second"}]
+            })
+        })
+        .collect();
+    let placements: Vec<_> = (0..2_000)
+        .map(|index| {
+            let parent = (index > 0).then(|| format!("part-{}", (index - 1) / 2));
+            json!({
+                "id":format!("part-{index}"),"parent":parent,
+                "transform":{"translation_mm":[3,2,1],"rotation_xyzw":[0,0,0,1],"scale":[1,1,1]}
+            })
+        })
+        .collect();
+    for (kind, version, extension, payload) in [
+        (
+            "library",
+            LIBRARY_V1,
+            "cirlib",
+            json!({
+                "namespace":"demo.parts","version":"1.0.0","name":"Synthetic parts",
+                "symbols":[],"footprints":[],"components":components
+            }),
+        ),
+        (
+            "assembly",
+            ASSEMBLY_V1,
+            "cir3d",
+            json!({"name":"Synthetic assembly","instances":placements}),
+        ),
+    ] {
+        let entry = DocumentEntry {
+            id: kind.into(),
+            kind: kind.into(),
+            schema_version: version.into(),
+            path: p(format!("{kind}.{extension}")),
+            title: None,
+            links: vec![],
+            extensions: Default::default(),
+        };
+        let bytes = Document::new(&entry, payload).to_bytes(&limits).unwrap();
+        let mut decode = Vec::new();
+        for trial in 0..=TRIALS {
+            measure(&mut decode, || {
+                EngineeringDocument::decode(&entry, &bytes, &limits).unwrap()
+            });
+            if trial == 0 {
+                decode.clear();
+            }
+        }
+        println!("Typed {kind}: 2,000 records, {} B JSON", bytes.len());
+        summary("Decode and validate", decode);
+    }
+}
+
 fn main() {
     println!(
         "CIRNET release benchmark: {TRIALS} samples after one warm-up, {}, {} threads available",
@@ -403,7 +525,9 @@ fn main() {
         std::thread::available_parallelism().map_or(1, usize::from)
     );
     let area = tempfile::tempdir().unwrap();
-    if std::env::args().any(|arg| arg == "--advanced") {
+    if std::env::args().any(|arg| arg == "--engineering") {
+        engineering();
+    } else if std::env::args().any(|arg| arg == "--advanced") {
         advanced(area.path());
     } else {
         for (label, documents, mib) in [("small", 20, 1), ("medium", 200, 16), ("large", 1_000, 96)]

@@ -3,8 +3,9 @@ use super::{
     PackageSource, archive_error, limit_for, members, package_version, read_bounded,
 };
 use crate::{
-    Error, Limits, Manifest, Result, decode_document,
+    Error, Limits, Manifest, Result,
     document::verify_registered_cad_with,
+    engineering::EngineeringIndex,
     error::{check_limit, io},
     integrity::transfer_with,
     json,
@@ -32,7 +33,7 @@ pub(super) fn export_from<W: Write + Seek>(
     operation: &mut Operation<'_>,
 ) -> Result<W> {
     check_empty_sink(&mut sink)?;
-    export_into_empty(sink, manifest, source, compression, limits, operation)
+    export_into_empty(sink, manifest, source, compression, limits, operation).map(|(sink, _)| sink)
 }
 
 pub(super) fn export_into_empty<W: Write + Seek>(
@@ -42,7 +43,7 @@ pub(super) fn export_into_empty<W: Write + Seek>(
     compression: Compression,
     limits: &Limits,
     operation: &mut Operation<'_>,
-) -> Result<W> {
+) -> Result<(W, Inventory)> {
     operation.check(None, 0)?;
     let manifest_bytes = manifest.to_bytes(limits)?;
     let members = members(manifest)?;
@@ -59,6 +60,7 @@ pub(super) fn export_into_empty<W: Write + Seek>(
         entries: Default::default(),
     };
     let mut total = 0u64;
+    let mut engineering = EngineeringIndex::new();
     let stored = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Stored)
         .unix_permissions(0o644);
@@ -85,6 +87,7 @@ pub(super) fn export_into_empty<W: Write + Seek>(
             .start_file(resource.as_str(), options)
             .map_err(archive_error)?;
         let (document_bytes, mut bytes, mut stream, mut cad_stream);
+        let mut decoded = None;
         let reader: &mut dyn std::io::Read = if is_manifest {
             bytes = manifest_bytes.as_slice();
             &mut bytes
@@ -103,7 +106,10 @@ pub(super) fn export_into_empty<W: Write + Seek>(
                 document_bytes = read_bounded(&mut stream, limit, resource.as_str(), |_| {
                     operation.check(None, 0)
                 })?;
-                decode_document(entry, &document_bytes, limits)?;
+                decoded = Some((
+                    entry,
+                    crate::decode_document(entry, &document_bytes, limits)?,
+                ));
                 // Use the exact authored bytes, including opaque document versions.
                 bytes = document_bytes.as_slice();
                 &mut bytes
@@ -115,26 +121,36 @@ pub(super) fn export_into_empty<W: Write + Seek>(
             transfer_with(reader, &mut archive, limit, resource.as_str(), |bytes| {
                 operation.check(Some(resource.as_str()), bytes)
             })?;
+        if let Some((entry, decoded)) = decoded {
+            engineering.observe_read(entry, decoded, limits, || sha256.clone())?;
+        }
         total += bytes;
         inventory.entries.insert(resource, Item { bytes, sha256 });
     }
-    let inventory = json::write(&inventory, limits)?;
+    engineering.validate(manifest, limits, |resource| {
+        resource
+            .path()
+            .and_then(|path| inventory.entries.get(path))
+            .map(|item| item.sha256.clone())
+            .ok_or_else(|| Error::Missing(resource.id().into()))
+    })?;
+    let inventory_bytes = json::write(&inventory, limits)?;
     check_limit(
         "total expanded ZIP bytes",
-        total.saturating_add(inventory.len() as u64),
+        total.saturating_add(inventory_bytes.len() as u64),
         limits.max_total_bytes,
     )?;
     operation.check(Some(INVENTORY_ENTRY), 0)?;
     archive
         .start_file(INVENTORY_ENTRY, stored)
         .map_err(archive_error)?;
-    let mut inventory_bytes = 0;
-    for chunk in inventory.chunks(64 * 1024) {
+    let mut written_inventory_bytes = 0;
+    for chunk in inventory_bytes.chunks(64 * 1024) {
         archive
             .write_all(chunk)
             .map_err(|error| io(INVENTORY_ENTRY, error))?;
-        inventory_bytes += chunk.len() as u64;
-        operation.check(Some(INVENTORY_ENTRY), inventory_bytes)?;
+        written_inventory_bytes += chunk.len() as u64;
+        operation.check(Some(INVENTORY_ENTRY), written_inventory_bytes)?;
     }
     let mut sink = archive.finish().map_err(archive_error)?;
     let archive_bytes = sink
@@ -162,5 +178,5 @@ pub(super) fn export_into_empty<W: Write + Seek>(
         limits.max_directory_bytes,
     )?;
     operation.check(None, 0)?;
-    Ok(sink)
+    Ok((sink, inventory))
 }

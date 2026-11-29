@@ -37,12 +37,19 @@ phụ thuộc riêng của tài nguyên theo schema của bên sở hữu. Tệp
 nguyên bản vẫn là thành viên cục bộ của sổ đăng ký. Tọa độ thư viện ngoài là
 metadata cho đến khi bên gọi có quyền phân giải nó.
 
+Các [hợp đồng payload kỹ thuật](../../../spec/engineering/README.md)
+dùng quan hệ manifest sẵn có và digest nội dung chính xác để phân giải
+tham chiếu cục bộ tới thư viện, mô hình và thể hiện sơ đồ mạch. Đồ thị là
+nguồn có thẩm quyền về quan hệ tài nguyên đã đăng ký. Tham chiếu kỹ thuật
+còn xác định đúng đối tượng có kiểu bên trong tài nguyên đích.
+
 ## Khả năng xử lý tài liệu
 
 Kiểm tra envelope và giải mã cấu trúc xác lập thông tin ở cấp vỏ tài liệu.
 Dùng `CodecRegistry` để xác định khả năng chuyên ngành theo loại tài liệu,
-phiên bản envelope và phiên bản schema. Đăng ký tường minh khả năng xác thực,
-ghi và chuyển đổi của bên sở hữu bằng `CodecRegistration`. Có thể kiểm tra
+phiên bản envelope và phiên bản schema. Format Core tích hợp ba codec kỹ thuật
+cho đúng các khóa schema 1.0. Đăng ký các khả năng xác thực, ghi và chuyển
+đổi khác của bên sở hữu qua `CodecRegistration`. Có thể kiểm tra
 và chuyển nguyên byte tài liệu chưa được hỗ trợ khi thao tác cho phép bảo
 toàn dữ liệu. Định danh trong sổ đăng ký và dữ liệu chưa hiểu vẫn được giữ
 khi không thể chỉnh sửa.
@@ -56,4 +63,4 @@ xác thực ngữ nghĩa và khả năng ghi riêng. Xem
 số, quan hệ và đường dẫn.
 
 <!-- source: docs/en/architecture/project-model.md -->
-<!-- source-sha256: 763ee3bf8da9532d0856f2d8027df6397c83f979fa4f50db414dce21ae7709d8 -->
+<!-- source-sha256: ba8dceae3fe7c15ba07a1fb96c4790bdc11bb2bf4b9fba37351774a6468ac8e7 -->

@@ -98,6 +98,7 @@ impl Project {
         transaction::recovery::ensure_clean(&root)?;
         let project = Self::from_parts(root, manifest_path, manifest, Digest::of(&bytes), limits);
         project.validate_resources()?;
+        crate::engineering::validate_candidate(&project, &project.manifest, &Default::default())?;
         let file = temp_bytes(&project.root, &bytes)?;
         let publication = persist_new(file, &project.root.join(project.manifest_path.as_path()))?;
         Ok(CreateProjectOutcome {
@@ -370,6 +371,16 @@ impl Project {
             verify_file(&self.root, &entry.path, self.limits.max_asset_bytes)?;
         }
         Ok(())
+    }
+
+    /// Validate supported engineering schemas and their exact project references on demand.
+    /// Opening the project remains manifest-first.
+    pub fn validate_engineering(&self) -> Result<()> {
+        let _lock = write_lock(self.root())?;
+        self.ensure_no_pending()?;
+        self.check_revision()?;
+        crate::engineering::validate_candidate(self, self.manifest(), &Default::default())?;
+        self.check_revision()
     }
 
     /// Replace one document with no hard dependencies or separate declared reads.

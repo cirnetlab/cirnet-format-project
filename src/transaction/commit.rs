@@ -17,7 +17,7 @@ use crate::{
     validate_document_transition,
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{Read, Write},
     path::Path,
@@ -119,6 +119,11 @@ fn in_place<R: Read>(
             false,
             project.limits(),
         )?;
+        crate::engineering::validate_candidate(
+            project,
+            project.manifest(),
+            &HashMap::from([(&entry.path, (stage.path(), &digest))]),
+        )?;
         stage
             .as_file()
             .sync_all()
@@ -161,6 +166,11 @@ fn in_place<R: Read>(
         let staging = crate::storage::temp_bytes(
             destination.parent().expect("project resource has parent"),
             &current,
+        )?;
+        crate::engineering::validate_candidate(
+            project,
+            project.manifest(),
+            &HashMap::from([(&entry.path, (staging.path(), &digest))]),
         )?;
         verify_expected(project, &changes.expected, None)?;
         project.check_revision()?;
@@ -342,6 +352,15 @@ fn manifest_change<R: Read>(
                 bytes: size,
             });
         }
+        let staged_paths: Vec<_> = (0..list.len())
+            .map(|index| stage.join(recovery::data_name(index)))
+            .collect();
+        let staged = list
+            .iter()
+            .zip(&staged_paths)
+            .map(|(file, path)| (&file.path, (path.as_path(), &file.digest)))
+            .collect();
+        crate::engineering::validate_candidate(project, &next, &staged)?;
         let anchor_stage = stage.join(ANCHOR_STAGE);
         let mut file = recovery::create_file(&anchor_stage)?;
         file.write_all(&manifest_bytes)

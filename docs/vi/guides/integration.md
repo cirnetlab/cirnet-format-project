@@ -44,5 +44,25 @@ bản làm việc. Với phụ thuộc nội dung không cần payload tài li�
 chỉ lấy revision với hash chính xác. Kiểm tra kết quả công bố và từ chối
 có kiểu trước khi thử lại hoặc làm mới giao diện.
 
+## Tài liệu kỹ thuật có kiểu
+
+Chọn schema chính xác trong [Schema chuyên ngành kỹ thuật](../../../spec/engineering/README.md).
+`EngineeringDocument::decode` và `encode` giữ các giá trị phần mở rộng có
+namespace và kiểm tra quy tắc kỹ thuật nội bộ của tài liệu.
+`CodecRegistry::new` cung cấp codec tích hợp cho đúng các khóa đó.
+Sổ đăng ký vẫn nhận codec của bên sở hữu cho các khóa khác.
+
+Dùng `Project::validate_engineering` để kiểm tra các tài liệu được hỗ trợ và
+khóa tham chiếu chính xác trong dự án làm việc. Với ứng dụng portable,
+quan sát tài liệu thuộc cùng một snapshot qua `EngineeringIndex` rồi cung
+cấp digest của các tài nguyên tương ứng. Phụ thuộc thư viện và tham chiếu
+mô hình được phân giải qua tài nguyên cục bộ đã đăng ký và liên kết đã
+khai báo trong manifest. Dùng `ChangeSet` qua vùng staging để cập nhật
+đồng thời phụ thuộc đã khóa và các tài liệu sử dụng nó.
+
+Kiểm tra metadata gói đọc manifest. Xác minh nhập đầy đủ kiểm tra tính
+toàn vẹn thành phần và các khóa tham chiếu kỹ thuật được hỗ trợ trước
+khi công bố. Giữ byte gốc khi chuyển tiếp tài liệu chưa được hỗ trợ.
+
 <!-- source: docs/en/guides/integration.md -->
-<!-- source-sha256: 8b4ecde50311f80602c7f4b75b6f9668ead6b2033293c59f33164b55451ccda7 -->
+<!-- source-sha256: 82ad40c775ebcef11b0974e36d5e58eff45b5646c32233a404aff7839305f298 -->

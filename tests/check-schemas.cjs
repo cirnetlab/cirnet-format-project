@@ -87,3 +87,18 @@ assert.equal(cad11({ ...cadMetadata, extra_from_future: {} }), true);
 assert.equal(cad11({ ...cadMetadata, format_version: '2.0' }), false);
 assert.equal(cad11({ ...cadMetadata, required_blobs: [{ ...cadMetadata.required_blobs[0], encoding: 'BREP' }] }), false);
 console.log('Draft 2020-12 conformance passed for 4 CAD container metadata assertions');
+
+const engineering = join(__dirname, '..', 'spec', 'engineering');
+const drafts = {
+  library: { namespace: 'demo.parts', version: '1.0.0', name: 'Test library', symbols: [], footprints: [], components: [] },
+  schematic: { sheets: [{ id: 'root', name: 'Main' }], instances: [], points: [], nets: [], wires: [] },
+  assembly: { name: 'Test assembly', instances: [] },
+};
+for (const [kind, payload] of Object.entries(drafts)) {
+  const validate = ajv.compile(readJson(join(engineering, `cirnet-${kind}-1.0.schema.json`)));
+  assert.equal(validate(payload), true, ajv.errorsText(validate.errors));
+  assert.equal(validate({ ...payload, extensions: { 'demo.extra': [3, false] } }), true);
+  assert.equal(validate({ ...payload, extensions: { unqualified: true } }), false);
+  assert.equal(validate({ ...payload, unknown: true }), false);
+}
+console.log('Draft 2020-12 conformance passed for 12 engineering payload assertions');

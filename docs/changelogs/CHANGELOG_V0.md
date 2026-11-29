@@ -6,6 +6,10 @@
 
 ### Added
 
+- Add versioned library, schematic and assembly payloads with typed Rust
+  codecs, generated Draft 2020-12 schemas and domain-specific checks.
+- Validate exact library, component, model and schematic references during
+  working project transactions and package transfer.
 - Add the opt-in [Manifest and Package Profile 1.1](../../spec/1.1/README.md)
   for registered CAD documents, with exact-byte legacy asset promotion.
 - Inspect and write CAD Container 1.0 with opaque owner JSON, SHA-256 blob
@@ -22,6 +26,7 @@
 
 ### Changed
 
+- Recheck the streamed source members of native exports before publication.
 - Standardize shared English major-version changelog navigation and add
   paired English and Vietnamese documentation maintenance guides.
 - Decode current manifests directly after strict JSON preflight. Retain

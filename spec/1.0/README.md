@@ -21,6 +21,9 @@ Project and resource IDs are caller-assigned, stable across relocation, and case
 
 The envelope has `format: "cirnet.document"`, `format_version`, `id`, `kind`, `schema_version`, `payload` and optional dotted namespaces in `extensions`. For a recognized 1.0 envelope, metadata must agree with the registry. Unknown kind or envelope versions remain byte-preservable and have no editing or execution capability. Existing CircuitGraph files are the explicit exception, registered as kind `circuit-graph` with a `.json` locator. The registry ID and the graph's authored `circuit_id` are distinct. The Contracts validator approves the original bytes before a legacy import can create a registry entry. The original graph file remains an original graph file, with all precision, properties, metadata and presentation bytes intact.
 
+The optional [engineering domain schemas](../engineering/README.md) define
+specific library, schematic and assembly payload keys for this envelope.
+
 ## Deterministic JSON
 
 Inputs are UTF-8 without BOM, one JSON value, with unique decoded keys. Writers use lexicographic object-key order, keep array order, escape using JSON rules, use two-space indentation and emit a final LF. Members whose optional presence carries meaning are emitted or omitted by their schema. Source preservation never relies on canonical reserialization of a legacy or opaque document.

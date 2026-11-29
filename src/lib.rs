@@ -6,6 +6,7 @@ mod archive;
 #[cfg(feature = "package")]
 pub mod cad;
 pub mod document;
+pub mod engineering;
 mod error;
 mod integrity;
 mod limits;
