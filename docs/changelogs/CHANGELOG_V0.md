@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Reuse each schematic instance's component requirement as its association
+  index entry instead of retaining a second copy of its component reference.
 - Reuse bounded digest-keyed engineering facts across native validation
   and transactions while checking all reference locks against current bytes.
 - Decode typed payloads without cloning the intermediate JSON tree.

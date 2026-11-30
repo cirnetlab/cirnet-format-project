@@ -29,7 +29,7 @@ struct Observation {
 #[derive(Default)]
 struct DocumentFacts {
     library: Option<LibraryFacts>,
-    schematic: Option<HashMap<Id, ComponentReference>>,
+    schematic: HashMap<Id, usize>,
     requirements: Vec<Requirement>,
     count: usize,
 }
@@ -226,6 +226,14 @@ impl EngineeringIndex {
 }
 
 impl DocumentFacts {
+    fn schematic_component(&self, id: &Id) -> Option<&ComponentReference> {
+        let index = *self.schematic.get(id)?;
+        let Requirement::Component(usage) = &self.requirements[index] else {
+            unreachable!("schematic instance indexes a component requirement");
+        };
+        Some(&usage.component)
+    }
+
     fn observe_domain(&mut self, domain: &EngineeringDocument, limits: &Limits) -> Result<()> {
         match domain {
             EngineeringDocument::Library(library) => self.library(library, limits)?,
@@ -244,16 +252,18 @@ impl DocumentFacts {
                     }
                 }
                 for input in schematic.initial_inputs.iter().flatten() {
-                    let component =
-                        &self.schematic.as_ref().expect("collected instances")[&input.instance];
+                    let component = self
+                        .schematic_component(&input.instance)
+                        .expect("collected instances");
                     self.require(
                         Requirement::Input(Box::new(component.clone()), input.pin.clone()),
                         limits,
                     )?;
                 }
                 for input in schematic.initial_controls.iter().flatten() {
-                    let component =
-                        &self.schematic.as_ref().expect("collected instances")[&input.instance];
+                    let component = self
+                        .schematic_component(&input.instance)
+                        .expect("collected instances");
                     self.require(
                         Requirement::Control(
                             Box::new(component.clone()),
@@ -340,13 +350,13 @@ impl DocumentFacts {
     }
 
     fn schematic(&mut self, schematic: &super::Schematic, limits: &Limits) -> Result<()> {
-        let mut facts = HashMap::new();
-        let mut uses = HashMap::new();
+        let mut uses = HashMap::with_capacity(schematic.instances.len());
+        self.schematic.reserve(schematic.instances.len());
         for instance in &schematic.instances {
             let units: HashMap<_, _> = instance
                 .units
                 .iter()
-                .map(|place| (&place.id, (place.symbol.clone(), place.unit.clone())))
+                .map(|place| (&place.id, (&place.symbol, &place.unit)))
                 .collect();
             let parameters: Vec<_> = instance
                 .parameters
@@ -355,7 +365,6 @@ impl DocumentFacts {
                 .map(|p| (p.id.clone(), p.unit))
                 .collect();
             self.charge(1 + units.len() + parameters.len(), limits)?;
-            facts.insert(instance.id.clone(), instance.component.clone());
             uses.insert(
                 &instance.id,
                 (
@@ -376,19 +385,24 @@ impl DocumentFacts {
         {
             self.charge(1, limits)?;
             let (units, usage) = uses.get_mut(&pin.instance).expect("validated pin instance");
+            let (symbol, unit) = units[&pin.placement];
             usage.pins.push((
-                units[&pin.placement].clone(),
+                (symbol.clone(), unit.clone()),
                 pin.symbol_pin.clone(),
                 pin.logical_pin.clone(),
             ));
         }
         for instance in &schematic.instances {
             let (units, mut usage) = uses.remove(&instance.id).expect("collected instance");
-            usage.units = units.into_values().collect();
+            usage.units = units
+                .into_values()
+                .map(|(symbol, unit)| (symbol.clone(), unit.clone()))
+                .collect();
             usage.units.sort_unstable();
+            let index = self.requirements.len();
             self.require(Requirement::Component(Box::new(usage)), limits)?;
+            self.schematic.insert(instance.id.clone(), index);
         }
-        self.schematic = Some(facts);
         Ok(())
     }
 
@@ -900,8 +914,7 @@ impl EngineeringIndex {
                     let actual = self
                         .observed
                         .get(id)
-                        .and_then(|value| value.facts.schematic.as_ref())
-                        .and_then(|items| items.get(&reference.instance))
+                        .and_then(|value| value.facts.schematic_component(&reference.instance))
                         .ok_or_else(|| {
                             Error::Missing(format!(
                                 "schematic instance {id}/{}",
